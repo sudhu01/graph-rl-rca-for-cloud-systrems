@@ -10,9 +10,9 @@ RESPONSES = {
 
 def build_catalogue(config, topology):
     values = config.values
-    if values['schema_version'] == 2:
-        from .contracts_v2 import ToolSpecV2
-        specs = tuple(ToolSpecV2.from_dict(action) for action in values['actions'])
+    if values['schema_version'] in (2, 3):
+        from .contracts_v2 import decode_record
+        specs = tuple(decode_record(action, 'tool') for action in values['actions'])
         for spec in specs:
             spec.validate_resource(topology)
         catalogue_hash(specs)

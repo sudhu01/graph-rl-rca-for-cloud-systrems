@@ -200,7 +200,9 @@ class ToolResult(JsonRecord):
 
     def validate_context(self, spec, incident):
         version = getattr(self, 'schema_version', 1)
-        if version != getattr(spec, 'schema_version', 1) or version != getattr(incident, 'schema_version', 1):
+        incident_version = getattr(incident, 'schema_version', 1)
+        permitted = version == 2 and incident_version == 3
+        if version != getattr(spec, 'schema_version', 1) or version != incident_version and not permitted:
             raise ValueError('packet, tool and incident schema versions differ')
         if (self.action_id, self.resource_id) != (spec.action_id, spec.resource_id) or self.response_code not in spec.responses:
             raise ValueError("packet does not match requested tool")

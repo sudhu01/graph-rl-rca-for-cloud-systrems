@@ -26,6 +26,9 @@ class TaskConfig:
 
 def load_config(path, topology):
     value = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if type(value) is dict and value.get('schema_version') == 3:
+        from .config_v3 import load_v3_config
+        return load_v3_config(value, topology)
     if type(value) is dict and value.get('schema_version') == 2:
         from .config_v2 import load_v2_config
         load_v2_config(value, topology)

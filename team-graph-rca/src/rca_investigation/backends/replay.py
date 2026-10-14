@@ -18,7 +18,7 @@ class ReplayBackend:
         self._incident = None
 
     def capabilities(self, topology):
-        return {r: tuple(sorted({s.template for s in self._specs.values() if s.resource_id == r})) for r in topology.resources}
+        return {r: tuple(sorted({cap for s in self._specs.values() if s.resource_id == r for cap in s.capabilities})) for r in topology.resources}
 
     def begin(self, incident):
         for action, packet in self._packets.items():

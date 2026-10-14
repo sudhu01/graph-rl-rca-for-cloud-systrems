@@ -12,8 +12,8 @@ class TabularPolicy:
         self.stats={}
 
     def key(self, observation):
-        if observation.get('schema_version') == 2:
-            return canonical({'schema_version': 2, 'task': self.task_hash, 'model': self.model_hash,
+        if observation.get('schema_version') in (2, 3):
+            return canonical({'schema_version': observation['schema_version'], 'task': self.task_hash, 'model': self.model_hash,
                 'task_id': observation['task_id'], 'topology': observation['topology_hash'],
                 'catalogue': observation['catalogue_hash'], 'encoder': observation['encoding_hash'],
                 'objective': observation['objective_hash'], 'entry_resource': observation['entry_resource'],

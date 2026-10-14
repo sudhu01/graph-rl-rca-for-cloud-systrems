@@ -15,6 +15,10 @@ class InvestigationEnv:
 
     def reset(self, incident):
         incident.validate_context(self.topology, self.specs)
+        if getattr(incident, 'schema_version', 1) == 3:
+            from .belief_v3 import CauseSetModel
+            if not isinstance(self.model, CauseSetModel) or self.model.task_id != incident.task_id:
+                raise ValueError('v3 requires a matching cause-set diagnostic model')
         self.backend.begin(incident)
         self.incident = incident
         self.ledger = EvidenceLedger()
@@ -38,10 +42,12 @@ class InvestigationEnv:
                 'remaining_probes': probes_left, 'lambda_cost': self.incident.lambda_cost,
                 'mask': mask(self.specs, self.ledger.acquired_actions, remaining, probes_left, self.capabilities, self.terminated)}
         result['objective'] = {'defer': self.defer_utility, 'correct': self.correct_utility, 'incorrect': self.incorrect_utility}
-        if getattr(self.incident, 'schema_version', 1) == 2:
-            result.update(schema_version=2, task_id=self.incident.task_id, topology_hash=self.topology.hash,
+        if getattr(self.incident, 'schema_version', 1) in (2, 3):
+            result.update(schema_version=self.incident.schema_version, task_id=self.incident.task_id, topology_hash=self.topology.hash,
                           encoding_hash=self.incident.encoding_hash, objective_hash=self.incident.objective_hash,
                           alert_context=self.incident.alert_context_json)
+        if getattr(self.incident, 'schema_version', 1) == 3:
+            result['model_hash'] = self.model.hash
         return result
 
     def terminal_action(self):
@@ -52,6 +58,21 @@ class InvestigationEnv:
     def _finish(self, action, reason, policy_hash):
         probabilities = self.model.diagnosis(self.history)
         prediction = max(self.model.classes, key=lambda c: probabilities[c])
+        if getattr(self.incident, 'schema_version', 1) == 3:
+            from .contracts_v3 import DecisionV3
+            from .contracts import digest
+            # Existing callers may supply descriptive identities. Store their hash.
+            from .contracts_v2 import sha256
+            try:
+                sha256(policy_hash)
+            except ValueError:
+                policy_hash = digest(policy_hash)
+            self.decision = DecisionV3(3, 'DEFER' if action == 'DEFER' else 'DIAGNOSE',
+                () if action == 'DEFER' else self.model.decode(prediction),
+                0.0 if action == 'DEFER' else probabilities[prediction],
+                self.ledger.evidence_ids, policy_hash, self.model.hash, reason)
+            self.terminated = True
+            return
         self.decision = Decision('DEFER' if action == 'DEFER' else prediction,
                                  0.0 if action == 'DEFER' else probabilities[prediction],
                                  self.ledger.evidence_ids, policy_hash, self.model.hash, reason)
@@ -84,4 +105,7 @@ class InvestigationEnv:
 
 
 def score_decision(decision, label, *, correct=1.0, incorrect=0.0, defer=0.25):
+    if getattr(decision, 'schema_version', 1) == 3:
+        from .diagnosis_sets import terminal_utility
+        return terminal_utility(decision, label, correct=correct, incorrect=incorrect, defer=defer)
     return defer if decision.prediction == 'DEFER' else correct if decision.prediction == label else incorrect

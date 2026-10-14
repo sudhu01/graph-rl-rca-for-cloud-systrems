@@ -8,6 +8,13 @@ def explain_result(result):
     lines=[]
     for action,packet in packets.items():
         lines.append(f"{packet['resource_id']}: {packet['response_code']} via {action}.")
+    if decision.get('schema_version') == 3:
+        summary = 'Deferred because the acquired evidence does not support a diagnosis.' if decision['decision_type'] == 'DEFER' else \
+            'Diagnosis: ' + (', '.join(decision['cause_ids']) or 'healthy') + f". Set confidence: {decision['confidence']:.1%}."
+        return {'summary': summary, 'evidence': lines, 'evidence_ids': decision['evidence_ids'],
+                'stop_reason': decision['stop_reason'], 'credits': result['credits'],
+                'scope': 'Registered v3 cause sets only; the declared catalogue-db/payment pair is supported.',
+                'mechanism_prediction_enabled': False}
     prediction=decision['prediction']
     summary='Deferred because the acquired evidence does not support a diagnosis.' if prediction=='DEFER' else \
         f"Diagnosis: {prediction}. Model confidence: {decision['confidence']:.1%}."

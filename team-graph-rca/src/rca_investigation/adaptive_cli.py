@@ -10,7 +10,7 @@ from .config import load_config
 from .catalogue import build_catalogue, catalogue_hash
 
 
-COMMANDS = {'validate-profile', 'verify-profile', 'validate-adaptive-fixtures', 'capture-raw',
+COMMANDS = {'validate-profile', 'verify-profile', 'validate-adaptive-fixtures', 'validate-multicause-fixtures', 'capture-raw',
             'split-raw', 'fit-encoder', 'encode-dataset', 'full-evidence-reference', 'declare-ablations', 'declare-cost-sweep'}
 
 
@@ -25,9 +25,12 @@ def main(argv):
     parser.add_argument('--encoder', type=Path)
     parser.add_argument('--split', choices=['train', 'validation', 'test'], default='train')
     args = parser.parse_args(argv)
-    destination = args.output or Path('runs/adaptive_v2') / (args.command + '.json')
+    destination = args.output or Path('runs/adaptive_v3_multi' if args.command == 'validate-multicause-fixtures' else 'runs/adaptive_v2') / (args.command + '.json')
     try:
-        if args.command == 'validate-adaptive-fixtures':
+        if args.command == 'validate-multicause-fixtures':
+            from .multicause_fixtures import validate_multicause_contracts
+            report = validate_multicause_contracts()
+        elif args.command == 'validate-adaptive-fixtures':
             from .adaptive_fixtures import validate_adaptive_fixtures
             report = validate_adaptive_fixtures()
         elif args.command == 'split-raw':
@@ -50,17 +53,32 @@ def main(argv):
                 raise ValueError('adaptive profile requires --config')
             topology = sockshop_topology()
             config = load_config(args.config, topology)
-            if config.values['schema_version'] != 2:
-                raise ValueError('adaptive command requires v2 config')
+            if config.values['schema_version'] not in (2, 3):
+                raise ValueError('adaptive command requires v2 or v3 config')
+            if config.values['schema_version'] == 3 and args.command not in ('validate-profile', 'verify-profile'):
+                raise ValueError(f'v3 {args.command} is not yet implemented; no v2 fallback is permitted')
             specs = build_catalogue(config, topology)
             report = {'passed': True, 'config_hash': config.hash, 'catalogue_hash': catalogue_hash(specs),
                       'topology_hash': topology.hash, 'paths': config.values['paths'], 'actions': [s.action_id for s in specs],
                       'encoder_fitted': config.values['encoding_hash'] != '0' * 64}
             destination = args.output or Path(config.values['paths']['runs']) / (args.command + '.json')
             if args.command == 'verify-profile':
-                from .capabilities import inventory, save_inventory
-                registry = inventory(Path.cwd())
-                save_inventory(Path.cwd(), registry)
+                if config.values['schema_version'] == 3:
+                    import yaml
+                    from .faults_v3 import LabDriverV3
+                    registry = yaml.safe_load(Path(config.values['paths']['resource_registry']).read_text())
+                    claimed = registry.pop('hash')
+                    if digest(registry) != claimed:
+                        raise ValueError('v3 registry checksum mismatch')
+                    registry['hash'] = claimed
+                    driver = LabDriverV3(topology, Path.cwd(), registry['resources'])
+                    driver.resolve()
+                    if any(state != 'running' for state in driver.states().values()):
+                        raise ValueError('v3 live registry has stopped resources')
+                else:
+                    from .capabilities import inventory, save_inventory
+                    registry = inventory(Path.cwd())
+                    save_inventory(Path.cwd(), registry)
                 missing = [s.action_id for s in specs if not set(s.capabilities) <= set(registry['resources'].get(s.resource_id, {}).get('capabilities', []))]
                 report.update(passed=registry['passed'] and not missing, missing_capabilities=missing, inventory_hash=registry['hash'])
             elif args.command == 'capture-raw':

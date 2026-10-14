@@ -36,8 +36,10 @@ def evaluate_paths(paths, specs, model, config, policy, policy_hash='evaluation'
             truth=label_name(load_private_label(path))
             receipt=json.loads((Path(path)/'capture_receipt.json').read_text(encoding='utf-8'))
             decision=env.decision
+            v3 = getattr(decision, 'schema_version', 1) == 3
             outcome.update(incident_id=env.incident.incident_id,truth=truth,capture_session=receipt['capture_session'],
-                           correct=decision.prediction==truth,covered=decision.prediction!='DEFER',
+                           correct=(decision.decision_type == 'DIAGNOSE' and decision.cause_ids == truth) if v3 else decision.prediction==truth,
+                           covered=(decision.decision_type != 'DEFER') if v3 else decision.prediction!='DEFER',
                            return_value=outcome['probe_return']+score_decision(decision,truth,
                                correct=config.values['objective']['correct'],incorrect=config.values['objective']['incorrect'],defer=config.values['objective']['defer']))
             outcomes.append(outcome)
@@ -49,6 +51,8 @@ def evaluate_paths(paths, specs, model, config, policy, policy_hash='evaluation'
 def summarize(outcomes, classes):
     if not outcomes:
         raise ValueError('empty evaluation set')
+    if outcomes[0]['decision'].get('schema_version') == 3:
+        return summarize_sets(outcomes, classes)
     n=len(outcomes)
     covered=[o for o in outcomes if o['covered']]
     probes=sum(o['probes'] for o in outcomes)
@@ -80,6 +84,37 @@ def summarize(outcomes, classes):
             report[kind + '_accuracy'] = sum(row['correct'] for row in rows) / len(rows) if rows else None
         report['mechanism_prediction_enabled'] = False
     return report
+
+
+def summarize_sets(outcomes, classes):
+    from .contracts_v3 import DecisionV3
+    from .diagnosis_sets import hypothesis_key, root_metrics, ATOMIC_CAUSES
+    metrics = [root_metrics(DecisionV3.from_json(json.dumps(o['decision'])), tuple(o['truth'])) for o in outcomes]
+    covered = [o for o in outcomes if o['covered']]
+    healthy = [m['healthy_specificity'] for m in metrics if m['healthy_specificity'] is not None]
+    pairs = [o for o in outcomes if len(o['truth']) == 2]
+    per_root = {}
+    for cause in ATOMIC_CAUSES:
+        tp = sum(cause in o['truth'] and cause in o['decision']['cause_ids'] for o in covered)
+        fp = sum(cause not in o['truth'] and cause in o['decision']['cause_ids'] for o in covered)
+        fn = sum(cause in o['truth'] and (not o['covered'] or cause not in o['decision']['cause_ids']) for o in outcomes)
+        per_root[cause] = {'tp': tp, 'fp': fp, 'fn': fn, 'precision': tp/(tp+fp) if tp+fp else None,
+                           'recall': tp/(tp+fn) if tp+fn else None, 'f1': 2*tp/(2*tp+fp+fn) if tp+fp+fn else None}
+    return {'physical_incidents': len(outcomes), 'accuracy': float(np.mean([o['correct'] for o in outcomes])),
+        'coverage': len(covered)/len(outcomes), 'defer_rate': 1-len(covered)/len(outcomes),
+        'healthy_specificity': float(np.mean(healthy)) if healthy else None,
+        'pair_count': len(pairs), 'pair_correct': sum(o['correct'] for o in pairs),
+        'pair_accuracy': float(np.mean([o['correct'] for o in pairs])) if pairs else None,
+        'missing_second_root_rate': sum(len(set(o['truth']) & set(o['decision']['cause_ids'])) == 1 for o in pairs)/len(pairs) if pairs else None,
+        'extra_root_rate': float(np.mean([bool(set(o['decision']['cause_ids']) - set(o['truth'])) for o in outcomes])),
+        'mean_return': float(np.mean([o['return_value'] for o in outcomes])),
+        'mean_credits': float(np.mean([o['credits'] for o in outcomes])),
+        'mean_probes': float(np.mean([o['probes'] for o in outcomes])),
+        'mean_jaccard': float(np.mean([m['jaccard'] for m in metrics])), 'per_root': per_root,
+        'brier_score': float(np.mean([sum((o['probabilities'][c] - (hypothesis_key(tuple(o['truth'])) == c))**2 for c in classes) for o in outcomes])),
+        'confusion': {c: dict(Counter('DEFER' if not o['covered'] else hypothesis_key(tuple(o['decision']['cause_ids']))
+            for o in outcomes if hypothesis_key(tuple(o['truth'])) == c)) for c in classes},
+        'mechanism_prediction_enabled': False}
 
 
 def paired_session_interval(first, second, seed=11, samples=2000):

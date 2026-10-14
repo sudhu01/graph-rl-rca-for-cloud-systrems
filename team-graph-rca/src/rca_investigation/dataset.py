@@ -21,13 +21,13 @@ def atomic_json(path, value):
 
 def write_bundle(root, public, topology, packets, private, receipt):
     target = Path(root)/public.incident_id
-    if isinstance(private, IncidentPrivateV2) != (getattr(public, 'schema_version', 1) == 2):
+    if getattr(private, 'schema_version', 1) != getattr(public, 'schema_version', 1):
         raise ValueError('public and private schema versions differ')
     if target.exists():
         raise ValueError('immutable incident already exists')
     if private.incident_id != public.incident_id or receipt.get('status') != 'ACCEPTED' or not receipt.get('recovery_confirmed'):
         raise ValueError('only verified recovered incidents may enter the dataset')
-    if isinstance(private, IncidentPrivateV2):
+    if getattr(private, 'schema_version', 1) in (2, 3):
         private.validate_context(topology, public.task_id)
     elif private.mechanism == 'healthy' and private.resources or any(r not in topology.resources for r in private.resources):
         raise ValueError('invalid private resource label')
@@ -151,6 +151,9 @@ def freeze_scheduled_splits(dataset, schedule_state, filename='splits.json'):
         label = load_private_label(path)
         from .experiment import label_name
         name = label_name(label)
+        if getattr(label, 'schema_version', 1) == 3:
+            from .diagnosis_sets import hypothesis_key
+            name = hypothesis_key(name)
         class_counts[role][name] = class_counts[role].get(name,0)+1
     classes = set(class_counts['train'])
     if not classes or any(set(counts) != classes for counts in class_counts.values()):

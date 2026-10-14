@@ -220,6 +220,8 @@ class ToolResultV2(ToolResult):
         super().validate_context(spec, incident)
         if not isinstance(spec, ToolSpecV2) or self.encoding_hash != spec.encoding_hash:
             raise ValueError('packet encoding mismatch')
+        if getattr(incident, 'schema_version', 1) == 3 and self.encoding_hash != incident.encoding_hash:
+            raise ValueError('v3 incident packet encoding mismatch')
         if self.availability == 'OK' and spec.template == 'logs':
             if any(f'DEPENDENCY_ERROR/{p}' not in spec.responses for p in json.loads(self.evidence_json).get('peers', [])):
                 raise ValueError('unregistered log peer')
@@ -350,6 +352,14 @@ def decode_record(payload, kind):
     if type(payload) is not dict:
         raise ValueError('record must be an object')
     version = payload.get('schema_version', 1)
+    if type(version) is int and version == 3:
+        from .contracts_v3 import IncidentPublicV3, IncidentPrivateV3
+        from .operations_v3 import OperationToolV3, OperationResultV3
+        record = {'public': IncidentPublicV3, 'private': IncidentPrivateV3,
+                  'tool': OperationToolV3, 'packet': OperationResultV3}.get(kind)
+        if record is None:
+            raise ValueError('v3 incidents reuse explicitly versioned v2 evidence')
+        return record.from_dict(payload)
     if type(version) is not int or version not in (1, 2):
         raise ValueError('unsupported record schema')
     return (old if version == 1 else new).from_dict(payload)
