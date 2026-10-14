@@ -37,7 +37,7 @@ preserved. V3 will use a fresh cohort rather than relabeling those captures.
   checks of each operation passed. The v3 capability registry has separate paths.
 - Phase 3 has exact-identity stops, a persisted CPU lease, a composed injection
   journal, independent component verification and cleanup of every component.
-  Twenty-six of thirty mechanics pilots have been accepted separately from
+  All thirty mechanics pilots have been accepted separately from
   evaluation captures. Rejected attempts and confirmed recovery remain recorded.
 - The eight decision fixtures have hand-calculated depth-one and depth-two
   references. All 24 fixture runs, eight each for Expected SARSA, two-step SARSA
@@ -73,7 +73,8 @@ preserved. V3 will use a fresh cohort rather than relabeling those captures.
 The baseline regression passed 197 tests before the v3 changes. The latest
 isolated neural regression passed all 232 tests in 178.15 seconds, including
 collector failure handling, checkpoint continuation, encoder fitting, schedule
-integrity and comparison sealing. Primary collection has not started.
+integrity and comparison sealing. All 24 learner reference checks passed again
+on the final source. Primary collection has started under its frozen identity.
 
 ## Physical scope and recovery
 
@@ -105,24 +106,35 @@ samples. This change still needs the remaining mechanics pilots.
 
 ## Work still required
 
-Five successful mechanics pilots per new scenario and healthy control must
-finish. On resuming October 15, the prior owner had exited. A later live-demo
+Five mechanics pilots per new scenario and healthy control have passed.
+On resuming October 15, the prior owner had exited. A later live-demo
 recovery marker remained. Its recorded owner was also dead, and the demo's own
 recovery procedure verified identities, restored its transaction and confirmed
 healthy workloads before clearing its gate. This chat then resumed the pilots.
-Twenty-six of thirty have been accepted; the fifth orders-db stop is running.
+All thirty have been accepted and their receipt checksums verified.
+
+Separate retained-mechanism checks also passed through the v3 controller.
+Carts memory pressure reached a median limit fraction of 0.8359375 with full
+coverage and recovery confirmation. The orders-payment path check verified the
+declared 800 ms delay and 60 forwarded requests, followed by recovery.
+These engineering receipts are excluded from the primary cohort. Their compact
+proof is `experiments/v3/retained-mechanics-proof.json`.
 
 The checksum audit verified all 64,308 preserved v1/v2 artifact files unchanged.
 The archived v1 and v2 fixture workflows also passed under their preserved
 runtime hash and the unchanged core lock. No old reserved comparison was rerun.
 
-Primary collection, physical model fitting, the diagnostic gate and physical
-training/comparisons remain pending. The robustness runner, phase orchestration,
+Primary collection is running for the fixed 440-incident cohort. Physical model
+fitting, the diagnostic gate and training/comparisons remain pending.
+The robustness runner, phase orchestration,
 completion audit and benchmark report writer are implemented. Their physical
-inputs remain gated by completion of the mechanics pilots and source validation.
+inputs depend on completing the fresh cohort.
 No physical-cohort DQN or v3 SARSA training has started. No v3 accuracy or
-promotion claim has been made. Freeze the final software before evaluation;
-the controller refuses changed source once accepted primary slots exist.
+promotion claim has been made. The final software is frozen at runtime hash
+`b8592543e12d03e0fd7931e3ea21205c1ca44b65c26446047473cb73fad9455f`
+in `experiments/v3/final-runtime-source.json`. The current-source verification
+proof is `experiments/v3/software-validation.json`. The controller refuses
+changed source once accepted primary slots exist.
 
 The durable pilot state is `runs/adaptive_v3_multi/capture_pilot/schedule.json`.
 The shared lab ownership and recovery gate remain in `runs/adaptive_v2/lab` so
