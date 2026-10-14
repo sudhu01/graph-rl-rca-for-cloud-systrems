@@ -23,6 +23,17 @@ class LabDriverV3(AdaptiveLabDriver):
         result = super().resolve()
         if any(result[r] != item['container_id'] for r, item in self.registry.items()):
             raise ValueError('v3 registry container identity changed')
+        output, _ = self.command(['inspect', *(result[r] for r in self.registry)])
+        declaration = json.loads((Path(self.root) / 'experiments/v3/experiment-declaration-final.json').read_text())
+        images = declaration['provenance']['docker_image_ids']
+        for row in json.loads(output):
+            resource = row['Config']['Labels']['com.docker.compose.service']
+            item, host = self.registry[resource], row['HostConfig']
+            quota = host.get('NanoCpus', 0)/1e9
+            if not quota and host.get('CpuQuota', 0) > 0 and host.get('CpuPeriod', 0) > 0:
+                quota = host['CpuQuota']/host['CpuPeriod']
+            if row['Image'] != images[row['Id']] or quota != item['cpu_quota_cores'] or host['Memory'] != item['memory_limit_bytes']:
+                raise ValueError('v3 image or resource limits changed')
         return result
 
     def inject_stop(self, resource):
@@ -41,19 +52,38 @@ class LabDriverV3(AdaptiveLabDriver):
         return receipt
 
     def inject_cpu_lease(self, lease, seconds=210):
+        return self.inject_resource_lease('payment', 'cpu', lease, seconds=seconds)
+
+    def memory_allocation(self):
+        from .backends.container_stats import ContainerStatsCollector
+        row = next(r for r in ContainerStatsCollector(self.registry).poll() if r['resource_id'] == 'carts')
+        if row['availability'] != 'OK':
+            raise RuntimeError('memory injection requires measured healthy allocation margin')
+        limit = self.registry['carts']['memory_limit_bytes']
+        allocation = min(int(limit*.83)-row['memory_bytes'], int(limit*.5))
+        if allocation <= 0:
+            raise RuntimeError('healthy memory leaves no bounded pressure margin')
+        return allocation, row['memory_bytes']
+
+    def inject_resource_lease(self, resource, mode, lease, seconds=210, allocation_bytes=0):
+        if (resource, mode) not in {('payment', 'cpu'), ('carts', 'memory')}:
+            raise ValueError('unregistered leased resource')
         if type(seconds) is not int or not 1 <= seconds <= 240:
-            raise ValueError('unbounded CPU lease')
-        if self.state('payment')['state'] != 'running':
-            raise RuntimeError('payment is not running')
+            raise ValueError('unbounded resource lease')
+        if mode == 'cpu' and allocation_bytes != 0 or mode == 'memory' and (
+                type(allocation_bytes) is not int or not 0 < allocation_bytes <= min(512*1024**2, self.registry[resource]['memory_limit_bytes']*.5)):
+            raise ValueError('unbounded resource allocation')
+        if self.state(resource)['state'] != 'running':
+            raise RuntimeError('helper target is not running')
         binary = Path(self.root) / 'lab/adaptive-helper/rca-helper-lease'
         pin = json.loads((Path(self.root) / 'configs/lab_adaptive_v2_lease.json').read_text())
         if hashlib.sha256(binary.read_bytes()).hexdigest() != pin['helper_sha256']:
             raise ValueError('CPU helper binary changed')
-        self.helper_leases['payment'] = lease
-        self.command(['cp', str(binary), self.ids['payment'] + ':/tmp/rca-helper'])
-        _, receipt = self.command(['exec', '-d', self.ids['payment'], '/tmp/rca-helper', '-mode', 'cpu',
-                                  '-seconds', str(seconds), '-workers', '8', '-bytes', '0', '-lease', lease])
-        return {**receipt, 'lease': lease, 'helper_sha256': pin['helper_sha256'], 'container_id': self.ids['payment']}
+        self.helper_leases[resource] = lease
+        self.command(['cp', str(binary), self.ids[resource] + ':/tmp/rca-helper'])
+        _, receipt = self.command(['exec', '-d', self.ids[resource], '/tmp/rca-helper', '-mode', mode,
+                                  '-seconds', str(seconds), '-workers', '8', '-bytes', str(allocation_bytes), '-lease', lease])
+        return {**receipt, 'lease': lease, 'helper_sha256': pin['helper_sha256'], 'container_id': self.ids[resource]}
 
 
 class FaultTransaction:
@@ -93,14 +123,25 @@ class FaultTransaction:
                 resource = cause.split('/')[1]
                 row = {'cause_id': cause, 'resource_id': resource, 'mechanism': mechanism,
                        'container_id': self.driver.ids[resource], 'status': 'INTENT', 'cleanup': None}
-                if mechanism == 'cpu_contention':
+                if mechanism in ('cpu_contention', 'memory_pressure'):
                     row['lease'] = str(uuid4())
                     row['expires_at'] = (datetime.now(timezone.utc) + timedelta(seconds=210)).isoformat()
-                elif mechanism not in ('container_stopped',):
-                    raise ValueError('transaction currently supports declared stop/CPU components only')
+                    if mechanism == 'memory_pressure':
+                        row['allocation_bytes'], row['baseline_memory_bytes'] = self.driver.memory_allocation()
+                elif mechanism == 'dependency_latency':
+                    row['proxy_before'] = self.driver.proxy_control()
+                    if row['proxy_before']['delay_ms'] != 0:
+                        raise RecoveryFailed('unowned path delay already affects the lab')
                 self.state['components'].append(row)
                 self.save()
-                receipt = self.driver.inject_cpu_lease(row['lease']) if mechanism == 'cpu_contention' else self.driver.inject_stop(resource)
+                if mechanism == 'cpu_contention':
+                    receipt = self.driver.inject_cpu_lease(row['lease'])
+                elif mechanism == 'memory_pressure':
+                    receipt = self.driver.inject_resource_lease('carts', 'memory', row['lease'], allocation_bytes=row['allocation_bytes'])
+                elif mechanism == 'dependency_latency':
+                    receipt = self.driver.proxy_control(800)
+                else:
+                    receipt = self.driver.inject_stop(resource)
                 row.update(status='ACTIVE', injected_at=datetime.now(timezone.utc).isoformat(), injector_receipt=receipt)
                 self.save()
             return {row['cause_id']: dict(row) for row in self.state['components']}
@@ -111,14 +152,16 @@ class FaultTransaction:
     def recover(self):
         failures = []
         for row in reversed(self.state['components']):
-            if row.get('cleanup', {}).get('passed') if isinstance(row.get('cleanup'), dict) else False:
+            if isinstance(row.get('cleanup'), dict) and row['cleanup'].get('passed'):
                 continue
             try:
                 if self.driver.ids[row['resource_id']] != row['container_id']:
                     raise ValueError('recovery container identity changed')
-                if row['mechanism'] == 'cpu_contention':
-                    self.driver.helper_leases['payment'] = row['lease']
-                    receipt = self.driver.stop_helper('payment')
+                if row['mechanism'] in ('cpu_contention', 'memory_pressure'):
+                    self.driver.helper_leases[row['resource_id']] = row['lease']
+                    receipt = self.driver.stop_helper(row['resource_id'])
+                elif row['mechanism'] == 'dependency_latency':
+                    receipt = self.driver.proxy_control(0)
                 else:
                     receipt = self.driver.recover(row['resource_id'])
                 row['cleanup'] = {'passed': True, 'receipt': receipt}

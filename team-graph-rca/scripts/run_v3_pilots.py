@@ -14,7 +14,7 @@ from rca_investigation.dataset import atomic_json
 from rca_investigation.faults_v3 import LabDriverV3, FaultTransaction
 from rca_investigation.raw_schedule import settle_states
 from rca_investigation.topology import sockshop_topology
-from rca_investigation.workload_v3 import WorkloadV3, shipping_health_probe
+from rca_investigation.workload_v3 import WorkloadV3, shipping_health_probe, operation_succeeded
 from rca_investigation.backends.container_stats import ContainerStatsCollector
 from rca_investigation.train import runtime_hash
 
@@ -129,7 +129,7 @@ def main():
                         workload.prepare()
                         rows = (workload.fresh_auth(), workload.checkout(), workload.shipping_health())
                         receipt.setdefault('recovery_workload_checks', []).append(rows)
-                        passed = all(row['outcome'] == 'completed' for row in rows)
+                        passed = all(operation_succeeded(row) for row in rows)
                         if passed: workload.reset()
                         return passed
                     from time import monotonic, sleep

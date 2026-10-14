@@ -126,11 +126,11 @@ class OperationResultV3(ToolResult):
             raise ValueError('operation encoder mismatch')
 
 
-def summarize_requests(rows, operation, threshold=.05):
+def summarize_requests(rows, operation, threshold=.05, transport_threshold=.05):
     from .metrics.requests import summarize
     resource = OPERATIONS[operation]
     base_rows = [{k: v for k, v in row.items() if k != 'auth_refused'} for row in rows]
-    availability, code, evidence, reason = summarize(base_rows, resource, operation, threshold=threshold)
+    availability, code, evidence, reason = summarize(base_rows, resource, operation, threshold=threshold, transport_threshold=transport_threshold)
     if availability != 'OK':
         return availability, code, evidence, reason
     refusals = sum(row.get('auth_refused', False) for row in rows)

@@ -28,8 +28,10 @@ def main(argv):
     destination = args.output or Path('runs/adaptive_v3_multi' if args.command == 'validate-multicause-fixtures' else 'runs/adaptive_v2') / (args.command + '.json')
     try:
         if args.command == 'validate-multicause-fixtures':
-            from .multicause_fixtures import validate_multicause_contracts
+            from .multicause_fixtures import validate_multicause_contracts, validate_decision_fixtures
             report = validate_multicause_contracts()
+            report['decision_fixtures'] = validate_decision_fixtures()
+            report['passed'] &= report['decision_fixtures']['passed']
         elif args.command == 'validate-adaptive-fixtures':
             from .adaptive_fixtures import validate_adaptive_fixtures
             report = validate_adaptive_fixtures()
@@ -46,7 +48,18 @@ def main(argv):
                 if args.config is None:
                     raise ValueError('declare --encoder or a profile config')
                 args.encoder = Path(load_config(args.config, sockshop_topology()).values['paths']['encoder'])
-            encoder = fit_raw_encoder(args.dataset, args.encoder)
+            if args.config is not None:
+                config = load_config(args.config, sockshop_topology())
+            else:
+                config = None
+            if config is not None and config.values['schema_version'] == 3:
+                from .encoding_v3 import fit_encoder
+                encoder = fit_encoder(args.dataset, args.encoder, config.values['task_id'])
+            else:
+                raw_manifest = json.loads((args.dataset / 'splits.json').read_text())
+                if raw_manifest.get('schema_version') == 3:
+                    raise ValueError('v3 encoder fitting requires an explicit task config')
+                encoder = fit_raw_encoder(args.dataset, args.encoder)
             report = {'passed': True, 'encoder_hash': encoder.hash, 'encoder': str(args.encoder)}
         else:
             if args.config is None:
@@ -55,7 +68,7 @@ def main(argv):
             config = load_config(args.config, topology)
             if config.values['schema_version'] not in (2, 3):
                 raise ValueError('adaptive command requires v2 or v3 config')
-            if config.values['schema_version'] == 3 and args.command not in ('validate-profile', 'verify-profile'):
+            if config.values['schema_version'] == 3 and args.command not in ('validate-profile', 'verify-profile', 'capture-raw', 'encode-dataset', 'full-evidence-reference'):
                 raise ValueError(f'v3 {args.command} is not yet implemented; no v2 fallback is permitted')
             specs = build_catalogue(config, topology)
             report = {'passed': True, 'config_hash': config.hash, 'catalogue_hash': catalogue_hash(specs),
@@ -82,17 +95,27 @@ def main(argv):
                 missing = [s.action_id for s in specs if not set(s.capabilities) <= set(registry['resources'].get(s.resource_id, {}).get('capabilities', []))]
                 report.update(passed=registry['passed'] and not missing, missing_capabilities=missing, inventory_hash=registry['hash'])
             elif args.command == 'capture-raw':
-                from .raw_schedule import capture_raw
                 if args.schedule is None:
                     raise ValueError('capture-raw requires a declared schedule')
-                state = capture_raw(Path.cwd(), args.config, args.schedule)
+                if config.values['schema_version'] == 3:
+                    from .raw_schedule_v3 import capture_raw_v3
+                    state = capture_raw_v3(Path.cwd(), args.config, args.schedule)
+                else:
+                    from .raw_schedule import capture_raw
+                    state = capture_raw(Path.cwd(), args.config, args.schedule)
                 report.update(captures_accepted=len(state['accepted']), complete=state['complete'])
             elif args.command == 'encode-dataset':
                 from .raw_dataset import load_raw_split
-                from .derived_dataset import encode_dataset
+                if config.values['schema_version'] == 3:
+                    from .derived_dataset_v3 import encode_dataset
+                else:
+                    from .derived_dataset import encode_dataset
                 report.update(encode_dataset(config, topology, specs))
             elif args.command == 'full-evidence-reference':
-                from .derived_dataset import full_evidence_reference
+                if config.values['schema_version'] == 3:
+                    from .derived_dataset_v3 import full_evidence_reference
+                else:
+                    from .derived_dataset import full_evidence_reference
                 if args.split != 'validation':
                     raise ValueError('full evidence reference is a validation check before selection')
                 report.update(full_evidence_reference(config, specs))

@@ -9,6 +9,10 @@ from .encoding import Encoder
 
 
 def split_raw(dataset, schedule_state):
+    state_header = json.loads(Path(schedule_state).read_text())
+    if state_header.get('schema_version') == 3:
+        from .raw_dataset_v3 import split_raw_v3
+        return split_raw_v3(dataset, schedule_state)
     dataset = Path(dataset)
     target = dataset / 'splits.json'
     if target.exists():

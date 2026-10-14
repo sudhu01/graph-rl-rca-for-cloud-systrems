@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 import pytest
 import requests
-from rca_investigation.workload_v3 import WorkloadV3, PreparationFailed
+from rca_investigation.workload_v3 import WorkloadV3, PreparationFailed, operation_succeeded
 from rca_investigation.operations_v3 import summarize_requests, OperationToolV3, OperationResultV3, REQUEST_CODES
 from rca_investigation.contracts import canonical, digest
 from rca_investigation.metrics.latency import summarize as latency_summary
@@ -43,6 +43,8 @@ def test_checkout_has_no_fault_dependent_preparation():
     workload.authenticated = workload.basket_prepared = True
     assert workload.checkout()['outcome'] == 'completed'
     assert session.calls == [('POST', 'http://localhost/orders')]
+    assert operation_succeeded({'operation': 'checkout', 'http_status': 201, 'outcome': 'completed'})
+    assert not operation_succeeded({'operation': 'checkout', 'http_status': 500, 'outcome': 'completed'})
 
 
 def test_zero_and_failed_latency_are_unavailable():

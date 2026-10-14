@@ -7,7 +7,7 @@ import yaml
 from rca_investigation.dataset import atomic_json
 from rca_investigation.faults_v3 import LabDriverV3, FaultTransaction
 from rca_investigation.topology import sockshop_topology
-from rca_investigation.workload_v3 import WorkloadV3, shipping_health_probe
+from rca_investigation.workload_v3 import WorkloadV3, shipping_health_probe, operation_succeeded
 
 
 def main():
@@ -35,7 +35,7 @@ def main():
                 workload.prepare()
                 rows = [workload.fresh_auth(), workload.checkout(), workload.shipping_health()]
                 report['checks'].append(rows)
-                return all(r['outcome'] == 'completed' for r in rows)
+                return all(operation_succeeded(r) for r in rows)
             except Exception as exc:
                 report['checks'].append({'error': str(exc)})
                 return False

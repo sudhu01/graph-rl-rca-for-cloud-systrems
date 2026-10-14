@@ -116,3 +116,23 @@ def test_target_sync_occurs_at_declared_gradient_count():
     for key in initial: torch.testing.assert_close(train.target.state_dict()[key], initial[key], rtol=0, atol=0)
     train.update()
     for key in initial: torch.testing.assert_close(train.target.state_dict()[key], train.policy.online.state_dict()[key], rtol=0, atol=0)
+
+
+def test_train_loop_resume_preserves_sampling_and_action_counts(tmp_path):
+    from rca_investigation.train_dqn import train_loop
+    def factory(identifier): return pair_environment(int(identifier))
+    def validate(policy): return {'mean_return': 0., 'mean_credits': 0.}
+    settings = {'episodes': 12, 'epsilon_start': .5, 'epsilon_end': .2,
+                'epsilon_decay_episodes': 10, 'validation_interval': 6}
+    def train(path, **kwargs):
+        return train_loop(factory, ('0', '1', '2', '3'), validate, schema(), {'input': 'synthetic'}, settings,
+            path, neural_settings={'batch_size': 2, 'warmup': 2, 'target_sync': 3, 'capacity': 20}, **kwargs)
+    whole = train(tmp_path/'whole')
+    train(tmp_path/'resumed', stop_after=5)
+    resumed = train(tmp_path/'resumed', resume=True)
+    for field in ('policy_hash', 'transitions', 'gradient_updates', 'training_action_counts', 'training_incident_counts'):
+        assert whole[field] == resumed[field]
+    assert sum(resumed['training_action_counts'].values()) == resumed['transitions']
+    assert sum(resumed['training_incident_counts'].values()) == 12
+    assert resumed['resources']['active_seconds'] > 0
+    assert resumed['resources']['process_peak_resident_bytes'] > 0

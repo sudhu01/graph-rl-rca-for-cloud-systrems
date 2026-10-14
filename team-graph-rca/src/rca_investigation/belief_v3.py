@@ -35,6 +35,18 @@ class CauseSetModel:
     def predictions(self, history, action):
         return self.prototype.predictions(history, action)
 
+    @property
+    def labels(self):
+        return self.prototype.labels
+
+    @property
+    def responses(self):
+        return self.prototype.responses
+
+    @property
+    def prior(self):
+        return self.prototype.prior
+
     def to_dict(self):
         from dataclasses import asdict
         return {'schema_version': 3, 'task_id': self.task_id, 'prototype': asdict(self.prototype)}

@@ -12,14 +12,19 @@ def write_raw(root, incident_id, public, measurements, private, receipt):
     if '/' in incident_id or incident_id in {'.', '..'}:
         raise ValueError('incident ID must be a directory name')
     start, end = timestamp(public['window_start']), timestamp(public['window_end'])
-    if start >= end or private.incident_id != incident_id or not isinstance(private, IncidentPrivateV2):
+    from .contracts_v3 import IncidentPrivateV3
+    if start >= end or private.incident_id != incident_id or not isinstance(private, (IncidentPrivateV2, IncidentPrivateV3)):
         raise ValueError('invalid raw incident context')
+    if isinstance(private, IncidentPrivateV3) and (public.get('schema_version') != 3 or public.get('task_id') != private.task_id or (end-start).total_seconds() != 120):
+        raise ValueError('v3 raw public/private context mismatch')
     if receipt.get('status') != 'ACCEPTED' or not receipt.get('recovery_confirmed'):
         raise ValueError('raw capture requires measured effect and recovery')
     if type(measurements) is not dict:
         raise ValueError('invalid raw measurements')
     # Measurements are keyed by source, contain only public observations and times.
     forbidden = {'cause_id', 'mechanism', 'scenario', 'severity', 'injector', 'private_label'}
+    if isinstance(private, IncidentPrivateV3):
+        forbidden |= {'cause_ids', 'mechanisms', 'component_receipts_json', 'fault_count', 'component_count', 'stratum', 'accepted_condition', 'verification_thresholds'}
     def validate(value):
         if type(value) is dict:
             if forbidden & set(value):

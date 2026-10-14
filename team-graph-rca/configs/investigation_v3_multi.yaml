@@ -364,7 +364,7 @@ encoding_hash: '0000000000000000000000000000000000000000000000000000000000000000
 paths:
   dataset: datasets/adaptive_v3_multi
   raw_dataset: datasets/raw_v3
-  encoder: experiments/v3/encoder.json
+  encoder: experiments/v3/multi/encoder.json
   model: runs/adaptive_v3_multi/model.json
   runs: runs/adaptive_v3_multi
   resource_registry: configs/resources_sockshop_v3.yaml

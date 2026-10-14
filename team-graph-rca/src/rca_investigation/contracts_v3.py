@@ -23,6 +23,8 @@ class ObjectiveV3(JsonRecord):
             raise ValueError('unsupported objective schema')
         for value in (self.lambda_cost, self.correct, self.incorrect, self.defer):
             real(value)
+        for name in ('lambda_cost', 'correct', 'incorrect', 'defer'):
+            object.__setattr__(self, name, float(getattr(self, name)))
         if not self.incorrect <= self.defer <= self.correct:
             raise ValueError('invalid terminal utilities')
 

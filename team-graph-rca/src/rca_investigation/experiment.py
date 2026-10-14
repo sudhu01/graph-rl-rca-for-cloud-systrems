@@ -64,7 +64,11 @@ def replay_environment(path, specs, model, config):
     objective=config.values['objective']
     if getattr(public, 'schema_version', 1) in (2, 3):
         from .contracts import digest
-        if public.task_id != config.values['task_id'] or public.encoding_hash != config.values['encoding_hash'] or public.objective_hash != digest(objective):
+        objective_record = objective
+        if public.schema_version == 3:
+            from .contracts_v3 import ObjectiveV3
+            objective_record = ObjectiveV3(**objective).to_dict()
+        if public.task_id != config.values['task_id'] or public.encoding_hash != config.values['encoding_hash'] or public.objective_hash != digest(objective_record):
             raise ValueError('replay task, encoder or objective mismatch')
     env = InvestigationEnv(topology,specs,model,ReplayBackend(packets,specs),
         defer_utility=objective['defer'],correct_utility=objective['correct'],incorrect_utility=objective['incorrect'])

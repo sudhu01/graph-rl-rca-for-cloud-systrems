@@ -17,8 +17,14 @@ class InvestigationEnv:
         incident.validate_context(self.topology, self.specs)
         if getattr(incident, 'schema_version', 1) == 3:
             from .belief_v3 import CauseSetModel
+            from .contracts_v3 import ObjectiveV3
+            from .contracts import digest
             if not isinstance(self.model, CauseSetModel) or self.model.task_id != incident.task_id:
                 raise ValueError('v3 requires a matching cause-set diagnostic model')
+            objective = ObjectiveV3(lambda_cost=incident.lambda_cost, correct=self.correct_utility,
+                                    incorrect=self.incorrect_utility, defer=self.defer_utility)
+            if incident.objective_hash != digest(objective.to_dict()):
+                raise ValueError('v3 public objective differs from the independent scorer')
         self.backend.begin(incident)
         self.incident = incident
         self.ledger = EvidenceLedger()

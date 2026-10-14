@@ -26,6 +26,13 @@ def test_order_and_invalid_sets():
     for values in ((PAIR[0], PAIR[0]), ('unknown',), ('NO_FAULT',), ('resource/orders', 'resource/payment')):
         with pytest.raises(ValueError):
             cause_set(values)
+    assert decode_record(json.loads(decision().to_json()), 'decision') == decision()
+    from rca_investigation.contracts import Decision
+    from rca_investigation.contracts_v3 import ObjectiveV3
+    old = Decision('NO_FAULT', 1., (), 'old-policy', 'old-model', 'voluntary')
+    assert decode_record(json.loads(old.to_json()), 'decision') == old
+    objective = ObjectiveV3()
+    assert decode_record(json.loads(objective.to_json()), 'objective') == objective
 
 
 def test_exact_reward_and_secondary_metrics():

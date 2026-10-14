@@ -29,7 +29,7 @@ def main():
                     value['encoding_hash']).to_dict())
         value['actions'].sort(key=lambda a: a['action_id'])
         value['paths'] = {'dataset': f'datasets/adaptive_v3_{suffix}', 'raw_dataset': 'datasets/raw_v3',
-                          'encoder': 'experiments/v3/encoder.json', 'model': f'runs/adaptive_v3_{suffix}/model.json',
+                          'encoder': f'experiments/v3/{suffix}/encoder.json', 'model': f'runs/adaptive_v3_{suffix}/model.json',
                           'runs': f'runs/adaptive_v3_{suffix}', 'resource_registry': 'configs/resources_sockshop_v3.yaml'}
         path = root / f'configs/investigation_v3_{suffix}.yaml'
         if path.exists():

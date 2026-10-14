@@ -10,6 +10,11 @@ class PreparationFailed(RuntimeError):
     pass
 
 
+def operation_succeeded(row):
+    expected = {'auth': 200, 'checkout': 201, 'shipping_health': 200}
+    return row.get('operation') in expected and row.get('outcome') == 'completed' and row.get('http_status') == expected[row['operation']]
+
+
 class WorkloadV3(CheckoutWorkload):
     def __init__(self, *args, auth_session_factory=requests.Session, shipping_probe=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -94,7 +99,7 @@ var req=http.get('http://shipping:80/health',function(res){var body='';
 res.on('data',function(chunk){body+=chunk;if(body.length>8192)req.destroy(new Error('oversize'));});
 res.on('end',function(){var ok=false;try{var p=JSON.parse(body);ok=res.statusCode===200 &&
 Array.isArray(p.health)&&p.health.some(function(x){return x.service==='shipping'&&x.status==='OK';});}catch(e){}
-finish({http_status:res.statusCode,outcome:ok?'completed':'business_failure'});});});
+finish({http_status:res.statusCode,outcome:ok||res.statusCode>=500?'completed':'business_failure'});});});
 req.setTimeout(5000,function(){finish({http_status:null,outcome:'transport_failure',transport_reason:'timeout'});req.abort();});
 req.on('error',function(e){finish({http_status:null,outcome:'transport_failure',
 transport_reason:e.message==='timeout'?'timeout':'connection_error'});});"""

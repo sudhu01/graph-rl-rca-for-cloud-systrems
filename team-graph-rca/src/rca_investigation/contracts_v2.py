@@ -347,6 +347,19 @@ class IncidentPrivateV2(JsonRecord):
 def decode_record(payload, kind):
     """Missing schema_version means v1; unknown explicit versions fail closed."""
     from .contracts import ToolSpec, IncidentPrivate
+    if kind in ('decision', 'objective'):
+        if type(payload) is not dict:
+            raise ValueError('record must be an object')
+        version = payload.get('schema_version', 1)
+        if type(version) is not int:
+            raise ValueError('unsupported record schema')
+        if kind == 'decision' and version == 1:
+            from .contracts import Decision
+            return Decision.from_dict(payload)
+        if version == 3:
+            from .contracts_v3 import DecisionV3, ObjectiveV3
+            return (DecisionV3 if kind == 'decision' else ObjectiveV3).from_dict(payload)
+        raise ValueError('unsupported decision or objective schema')
     old, new = {'tool': (ToolSpec, ToolSpecV2), 'packet': (ToolResult, ToolResultV2),
                 'public': (IncidentPublic, IncidentPublicV2), 'private': (IncidentPrivate, IncidentPrivateV2)}[kind]
     if type(payload) is not dict:

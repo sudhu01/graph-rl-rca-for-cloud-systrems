@@ -16,12 +16,18 @@ def verify_common_overlap(receipts, window):
     for row in receipts.values():
         if row['status'] != 'ACTIVE' or timestamp(row['injected_at']) > start:
             raise ValueError('component not effective before observation')
-        if row['mechanism'] == 'cpu_contention' and timestamp(row['expires_at']) <= end:
-            raise ValueError('CPU helper expires before the common window ends')
+        if row['mechanism'] in ('cpu_contention', 'memory_pressure') and timestamp(row['expires_at']) <= end:
+            raise ValueError('resource helper expires before the common window ends')
     return True
 
 
 def collect_window(driver, workload, stats, registry, expected_states, *, ingestion_seconds=10):
+    from .backends.container_stats_v3 import StreamingStatsCollector
+    with StreamingStatsCollector(registry) as stream:
+        return _collect_window(driver, workload, stream, registry, expected_states, ingestion_seconds=ingestion_seconds)
+
+
+def _collect_window(driver, workload, stats, registry, expected_states, *, ingestion_seconds=10):
     if type(ingestion_seconds) is not int or not 0 <= ingestion_seconds <= 10:
         raise ValueError('unbounded telemetry ingestion')
     start = datetime.now(timezone.utc)
@@ -75,7 +81,7 @@ def collect_window(driver, workload, stats, registry, expected_states, *, ingest
     return {'window_start': start.isoformat(), 'window_end': end.isoformat()}, raw
 
 
-def verify_components(receipts, window, raw, registry):
+def verify_components(receipts, window, raw, registry, driver=None):
     verify_common_overlap(receipts, window)
     checks = {}
     for cause, receipt in receipts.items():
@@ -94,6 +100,21 @@ def verify_components(receipts, window, raw, registry):
                 window['window_start'], window['window_end'], .8)
             checks[cause] = {'passed': availability == 'OK' and evidence['median'] >= .8 and evidence['high_fraction'] >= .5,
                              'availability': availability, 'evidence': evidence, 'reason': reason}
+        elif receipt['mechanism'] == 'memory_pressure':
+            from .metrics.memory import summarize
+            item = registry[resource]
+            samples = [r for r in raw['stats'] if r['resource_id'] == resource]
+            availability, _, evidence, reason = summarize(samples, resource, item['container_id'], item['memory_limit_bytes'],
+                window['window_start'], window['window_end'], pressure=.75)
+            checks[cause] = {'passed': availability == 'OK' and evidence['limit_fraction'] >= .75,
+                             'availability': availability, 'evidence': evidence, 'scope': 'resource_pressure_only', 'reason': reason}
+        elif receipt['mechanism'] == 'dependency_latency':
+            if driver is None:
+                raise ValueError('path verification requires the registered controller')
+            current = driver.proxy_control()
+            forwarded = current['forwarded_requests']-receipt['proxy_before']['forwarded_requests']
+            checks[cause] = {'passed': current['delay_ms'] == 800 and forwarded >= 20,
+                             'delay_ms': current['delay_ms'], 'forwarded_requests': forwarded}
         else:
             raise ValueError('component verification is not registered')
     if any(not check['passed'] for check in checks.values()):

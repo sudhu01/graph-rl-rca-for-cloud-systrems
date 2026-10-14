@@ -17,12 +17,14 @@ def runtime_hash():
 
 
 def train_loop(factory, identifiers, validate, model_hash, task_hash, settings, destination, *, seed=11,
-               method='expected-sarsa', input_hashes=None, resume=False, stop_after=None):
+               method='expected-sarsa', input_hashes=None, resume=False, stop_after=None, sampler_groups=None):
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
     latest=destination/'latest.json'
     identity={'settings':settings,'model_hash':model_hash,'task_hash':task_hash,'method':method,'seed':seed,
               'input_hashes':input_hashes or {},'runtime_hash':runtime_hash(),'sampler_ids':list(identifiers)}
+    if sampler_groups is not None:
+        identity['sampler_groups'] = json.loads(json.dumps(sampler_groups))
     policy=TabularPolicy(model_hash,task_hash,seed,settings['alpha'],settings['gamma'])
     sampler=np.random.default_rng(seed+100000)
     state={'identity':identity,'episode':0,'metrics':[],'selection':None,'policy':policy.state(),'sampler':sampler.bit_generator.state}
@@ -34,6 +36,10 @@ def train_loop(factory, identifiers, validate, model_hash, task_hash, settings, 
         sampler.bit_generator.state=state['sampler']
     elif latest.exists():
         raise ValueError('existing training run requires --resume')
+    from .training_resources import TrainingResources
+    resources = TrainingResources(state.get('resources'))
+    action_counts = state.setdefault('training_action_counts', {})
+    incident_counts = state.setdefault('training_incident_counts', {})
     total=settings['episodes']
     boundary=min(total,stop_after) if stop_after is not None else total
     if boundary<state['episode']:
@@ -41,7 +47,14 @@ def train_loop(factory, identifiers, validate, model_hash, task_hash, settings, 
     last_trace=[]
     for episode in range(state['episode'],boundary):
         epsilon=settings['epsilon_start']+(settings['epsilon_end']-settings['epsilon_start'])*min(1,episode/settings['epsilon_decay_episodes'])
-        identifier=identifiers[int(sampler.integers(len(identifiers)))]
+        if sampler_groups:
+            groups=tuple(sampler_groups)
+            strata=sampler_groups[groups[int(sampler.integers(len(groups)))]]
+            mechanisms=tuple(strata)
+            ids=strata[mechanisms[int(sampler.integers(len(mechanisms)))]]
+            identifier=ids[int(sampler.integers(len(ids)))]
+        else:
+            identifier=identifiers[int(sampler.integers(len(identifiers)))]
         env,label=factory(identifier)
         try:
             result=learn_episode(env,label,policy,epsilon,method=method)
@@ -49,10 +62,15 @@ def train_loop(factory, identifiers, validate, model_hash, task_hash, settings, 
         finally:
             env.close()
         state['episode']=episode+1
+        incident_counts[identifier] = incident_counts.get(identifier, 0) + 1
+        for row in last_trace:
+            action_counts[row['action']] = action_counts.get(row['action'], 0) + 1
         if state['episode']%settings['validation_interval']==0 or state['episode']==total:
             # Validation cannot populate the training Q table or consume its RNG.
             summary=validate(TabularPolicy.restore(json.loads(json.dumps(policy.state()))))
-            metric={'episode':state['episode'],'epsilon':epsilon,'validation':summary}
+            metric={'episode':state['episode'],'epsilon':epsilon,'validation':summary,
+                    'resources':resources.snapshot(), 'training_action_counts':dict(action_counts),
+                    'training_incident_counts':dict(incident_counts)}
             state['metrics'].append(metric)
             selection=(summary['mean_return'],-summary['mean_credits'])
             previous=state['selection']
@@ -61,6 +79,7 @@ def train_loop(factory, identifiers, validate, model_hash, task_hash, settings, 
                 atomic_json(destination/'best.json',{'identity':identity,'episode':state['episode'],
                     'selection':state['selection'],'policy':policy.state(),'policy_hash':policy.hash})
         if state['episode']%50==0 or state['episode']==boundary:
+            state['resources'] = resources.snapshot()
             state['policy']=policy.state()
             state['sampler']=sampler.bit_generator.state
             state['last_behavior_trace']=last_trace
@@ -68,7 +87,8 @@ def train_loop(factory, identifiers, validate, model_hash, task_hash, settings, 
             atomic_json(destination/'metrics.json',state['metrics'])
     return {'passed':True,'episodes_completed':state['episode'],'complete':state['episode']==total,
             'method':method,'seed':seed,'selection':state['selection'],'latest':str(latest),
-            'policy_hash':policy.hash,'replay_training_only':True}
+            'policy_hash':policy.hash,'replay_training_only':True,'resources':resources.snapshot(),
+            'training_action_counts':action_counts,'training_incident_counts':incident_counts}
 
 
 def train_dataset(dataset, specs, model, config, destination, *, seed=11,method='expected-sarsa',resume=False,stop_after=None):
@@ -77,6 +97,11 @@ def train_dataset(dataset, specs, model, config, destination, *, seed=11,method=
     # Frozen packets are immutable. Read each training bundle once, then create
     # fresh public environments without repeatedly touching OneDrive files.
     by_id={p.name:(load_public_bundle(p,specs),label_name(load_private_label(p))) for p in paths}
+    sampler_groups = None
+    if config.values['schema_version'] == 3:
+        from .training_v3 import require_diagnostic_gate, balanced_groups
+        require_diagnostic_gate(config, model, manifest['hash'])
+        sampler_groups = balanced_groups(paths, model.classes)
     def factory(identifier):
         from .backends.replay import ReplayBackend
         from .environment import InvestigationEnv
@@ -89,7 +114,7 @@ def train_dataset(dataset, specs, model, config, destination, *, seed=11,method=
     def validate(policy):
         return evaluate_paths(validation,specs,model,config,policy)[0]
     return train_loop(factory,tuple(by_id),validate,model.hash,config.hash,config.values['training'],destination,
-                      seed=seed,method=method,resume=resume,stop_after=stop_after,
+                      seed=seed,method=method,resume=resume,stop_after=stop_after,sampler_groups=sampler_groups,
                       input_hashes={'split':manifest['hash'],'lock':digest(Path('uv.lock').read_text(encoding='utf-8'))})
 
 

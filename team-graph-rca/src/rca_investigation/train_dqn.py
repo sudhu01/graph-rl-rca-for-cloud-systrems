@@ -76,6 +76,8 @@ class DQNTrainer:
         self.episodes = self.transitions = self.gradient_updates = 0
         self.metrics, self.selection = [], None
         self.last_update = None
+        self.resources = None
+        self.action_counts, self.incident_counts = {}, {}
 
     def update(self):
         import torch
@@ -131,6 +133,7 @@ class DQNTrainer:
             'numpy_rng': np.random.get_state(), 'torch_rng': torch.get_rng_state(),
             'episodes': self.episodes, 'transitions': self.transitions, 'gradient_updates': self.gradient_updates,
             'metrics': self.metrics, 'selection': self.selection, 'last_update': self.last_update,
+            'resources': self.resources, 'action_counts': self.action_counts, 'incident_counts': self.incident_counts,
             'policy_hash': self.policy.hash}
 
     def save(self, path):
@@ -162,7 +165,8 @@ class DQNTrainer:
         random.setstate(state['python_rng'])
         np.random.set_state(state['numpy_rng'])
         torch.set_rng_state(state['torch_rng'])
-        for key in ('episodes', 'transitions', 'gradient_updates', 'metrics', 'selection', 'last_update'):
+        for key in ('episodes', 'transitions', 'gradient_updates', 'metrics', 'selection', 'last_update',
+                    'resources', 'action_counts', 'incident_counts'):
             setattr(self, key, state[key])
         return self
 
@@ -182,6 +186,8 @@ def train_loop(factory, identifiers, validate, schema, identity, settings, desti
         trainer.restore(latest)
     elif latest.exists():
         raise ValueError('existing DQN run requires explicit resume')
+    from .training_resources import TrainingResources
+    resources = TrainingResources(trainer.resources)
     total = settings['episodes']
     boundary = min(total, stop_after) if stop_after is not None else total
     if boundary < trainer.episodes:
@@ -202,20 +208,28 @@ def train_loop(factory, identifiers, validate, schema, identity, settings, desti
             outcome = trainer.episode(env, truth, epsilon)
         finally:
             env.close()
+        trainer.incident_counts[identifier] = trainer.incident_counts.get(identifier, 0) + 1
+        for row in outcome['trace']:
+            trainer.action_counts[row['action']] = trainer.action_counts.get(row['action'], 0) + 1
         if trainer.episodes % settings['validation_interval'] == 0 or trainer.episodes == total:
             summary = validate(deepcopy(trainer.policy))
             metric = {'episode': trainer.episodes, 'epsilon': epsilon, 'validation': summary,
                       'transitions': trainer.transitions, 'gradient_updates': trainer.gradient_updates,
                       'replay_size': len(trainer.buffer.rows), 'last_update': trainer.last_update}
             trainer.metrics.append(metric)
+            trainer.resources = resources.snapshot()
+            metric.update(resources=trainer.resources, training_action_counts=dict(trainer.action_counts),
+                          training_incident_counts=dict(trainer.incident_counts))
             value = (summary['mean_return'], -summary['mean_credits'])
             if trainer.selection is None or value > tuple(trainer.selection['value']):
                 trainer.selection = {'episode': trainer.episodes, 'value': list(value)}
                 trainer.save(destination / 'best.pt')
         if trainer.episodes % 50 == 0 or trainer.episodes == boundary:
+            trainer.resources = resources.snapshot()
             trainer.save(latest)
             atomic_json(destination / 'metrics.json', trainer.metrics)
     return {'passed': True, 'complete': trainer.episodes == total, 'episodes_completed': trainer.episodes,
             'gradient_updates': trainer.gradient_updates, 'transitions': trainer.transitions,
             'selection': trainer.selection, 'latest': str(latest), 'policy_hash': trainer.policy.hash,
-            'training_only_replay': True}
+            'training_only_replay': True, 'resources': resources.snapshot(),
+            'training_action_counts': trainer.action_counts, 'training_incident_counts': trainer.incident_counts}

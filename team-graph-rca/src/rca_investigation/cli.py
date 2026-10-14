@@ -99,7 +99,7 @@ def main(argv=None):
         if command=='fit-model':
             sub.add_argument('--split',choices=['train'],default='train')
         elif command=='train':
-            sub.add_argument('--policy',choices=['expected-sarsa','two-step-sarsa'],default='expected-sarsa')
+            sub.add_argument('--policy',choices=['expected-sarsa','two-step-sarsa','dqn'],default='expected-sarsa')
             sub.add_argument('--seeds',type=int,nargs='+',default=[11,22,33,44,55])
             sub.add_argument('--run-dir',type=Path,default=Path('runs/integration_v1/training'))
             sub.add_argument('--episodes',type=int,default=10000)
@@ -128,7 +128,9 @@ def main(argv=None):
     investigation=commands.add_parser('investigate')
     investigation.add_argument('--backend',choices=['replay'],required=True)
     investigation.add_argument('--incident',type=Path,required=True)
-    investigation.add_argument('--policy',choices=['selected','dependency-rule','dp'],default='selected')
+    investigation.add_argument('--policy',choices=['selected','dependency-rule','dp','voi','expected-sarsa','two-step-sarsa','dqn'],default='selected')
+    investigation.add_argument('--checkpoint',type=Path)
+    investigation.add_argument('--seed',type=int,default=11)
     investigation.add_argument('--config',type=Path,default=Path('configs/investigation_v1.yaml'))
     investigation.add_argument('--dataset',type=Path,default=Path('datasets/sockshop_v1'))
     investigation.add_argument('--model',type=Path,default=Path('runs/integration_v1/model.json'))
@@ -147,11 +149,11 @@ def main(argv=None):
         if hasattr(args, 'config'):
             import yaml
             raw_settings = yaml.safe_load(args.config.read_text(encoding='utf-8'))
-            if type(raw_settings) is dict and raw_settings.get('schema_version') == 2 and not any(
+            if type(raw_settings) is dict and raw_settings.get('schema_version') in (2, 3) and not any(
                     arg == '--output' or arg.startswith('--output=') for arg in command_line):
                 args.output = Path('runs/adaptive_v2') / (args.command + '.json')
             resolved = load_config(args.config, sockshop_topology())
-            if resolved.values['schema_version'] == 2:
+            if resolved.values['schema_version'] in (2, 3):
                 paths = resolved.values['paths']
                 replacements = {'dataset': paths['dataset'], 'model': paths['model'],
                     'run_dir': paths['runs'] + '/training', 'training_root': paths['runs'] + '/training',
@@ -204,8 +206,13 @@ def main(argv=None):
                     from .train import train_dataset
                     if args.episodes!=config.values['training']['episodes'] or len(set(args.seeds))!=len(args.seeds):
                         raise ValueError('episode count must match resolved config; seeds must be unique')
-                    reports=[train_dataset(args.dataset,specs,model,config,args.run_dir/args.policy/str(seed),
-                        seed=seed,method=args.policy,resume=args.resume,stop_after=args.stop_after) for seed in args.seeds]
+                    trainer = train_dataset
+                    if args.policy == 'dqn':
+                        from .training_v3 import train_neural_dataset
+                        trainer = train_neural_dataset
+                    trainer_kwargs = {} if args.policy == 'dqn' else {'method': args.policy}
+                    reports=[trainer(args.dataset,specs,model,config,args.run_dir/args.policy/str(seed),
+                        seed=seed,resume=args.resume,stop_after=args.stop_after,**trainer_kwargs) for seed in args.seeds]
                     report={'passed':all(r['passed'] for r in reports),'runs':reports}
                 else:
                     from .evaluate_decisions import evaluate_paths
@@ -221,6 +228,10 @@ def main(argv=None):
             from .experiment import load_model,replay_environment
             from .comparison import compare_validation,compare_test,load_frozen,policy_from_definition,policy_identity
             config=load_config(args.config,sockshop_topology())
+            if config.values['schema_version'] == 3:
+                from .comparison_v3 import compare_validation,compare_test,load_frozen,policy_from_definition,policy_identity
+                if args.command == 'challenge':
+                    raise ValueError('use the separately declared v3 robustness runner')
             specs=build_catalogue(config,sockshop_topology())
             manifest,_=read_split(args.dataset,'train')
             model=load_model(args.model,config,specs,manifest['hash'])
@@ -242,6 +253,14 @@ def main(argv=None):
             from .evaluate_decisions import investigate
             from .explain import explain_result
             definition={'kind':'rule','name':'dependency-rule'} if args.policy=='dependency-rule' else {'kind':'dp','depth':2}
+            if config.values['schema_version'] == 3:
+                if args.policy == 'dependency-rule': definition = {'kind': 'frozen-rule-transfer'}
+                elif args.policy == 'voi': definition = {'kind': 'voi', 'depth': 1}
+                elif args.policy in ('expected-sarsa', 'two-step-sarsa', 'dqn'):
+                    if args.checkpoint is None:
+                        raise ValueError('v3 manual learner replay requires an explicit selected checkpoint')
+                    definition = {'kind': 'dqn' if args.policy == 'dqn' else 'tabular', 'method': args.policy,
+                                  'checkpoint': str(args.checkpoint.resolve()), 'seed': args.seed}
             if args.policy=='selected':
                 frozen=load_frozen(args.frozen_manifest,args.dataset,config,model)
                 definition=frozen['definitions'][frozen['selected']]

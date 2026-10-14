@@ -1,7 +1,7 @@
 """An end-to-end synthetic pair with paid v2 evidence and v3 decisions."""
 from .contracts import canonical, digest
 from .contracts_v2 import ToolSpecV2, ToolResultV2, VOCABULARIES
-from .contracts_v3 import IncidentPublicV3
+from .contracts_v3 import IncidentPublicV3, ObjectiveV3
 from .diagnosis_sets import PAIR
 from .belief_v3 import fit_set_model
 from .catalogue import catalogue_hash
@@ -22,7 +22,7 @@ def pair_environment(row=3, budget=10, horizon=5):
                        VOCABULARIES['cpu'], encoder))
     incident = IncidentPublicV3('opaque-fixture', topology.hash, catalogue_hash(specs), 'front-end',
         'manual_frontend', '2026-10-14T10:00:00Z', '2026-10-14T10:02:00Z', budget, horizon, .05,
-        encoding_hash=encoder, objective_hash=digest({'correct': 1., 'incorrect': 0., 'defer': .25, 'lambda_cost': .05}))
+        encoding_hash=encoder, objective_hash=digest(ObjectiveV3().to_dict()))
     labels = ((), ('resource/catalogue-db',), ('resource/payment',), PAIR)
     records = []
     for index, label in enumerate(labels):
@@ -101,7 +101,7 @@ def set_fixture_environment(definition, row=0):
     incident = IncidentPublicV3('opaque-decision-fixture', topology.hash, catalogue_hash(specs), 'front-end',
         'manual_frontend', '2026-10-14T10:00:00Z', '2026-10-14T10:02:00Z', definition.get('budget', 10),
         definition.get('horizon', 5), .05, encoding_hash=encoder,
-        objective_hash=digest({'lambda_cost': .05, 'correct': 1., 'incorrect': 0., 'defer': .25}))
+        objective_hash=digest(ObjectiveV3().to_dict()))
     records = []
     for index, label in enumerate(definition['labels']):
         packets = []

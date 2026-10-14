@@ -42,6 +42,8 @@ def evaluate_paths(paths, specs, model, config, policy, policy_hash='evaluation'
                            covered=(decision.decision_type != 'DEFER') if v3 else decision.prediction!='DEFER',
                            return_value=outcome['probe_return']+score_decision(decision,truth,
                                correct=config.values['objective']['correct'],incorrect=config.values['objective']['incorrect'],defer=config.values['objective']['defer']))
+            if v3:
+                outcome['stratum'] = receipt['stratum']
             outcomes.append(outcome)
         finally:
             env.close()
@@ -100,7 +102,17 @@ def summarize_sets(outcomes, classes):
         fn = sum(cause in o['truth'] and (not o['covered'] or cause not in o['decision']['cause_ids']) for o in outcomes)
         per_root[cause] = {'tp': tp, 'fp': fp, 'fn': fn, 'precision': tp/(tp+fp) if tp+fp else None,
                            'recall': tp/(tp+fn) if tp+fn else None, 'f1': 2*tp/(2*tp+fp+fn) if tp+fp+fn else None}
+    steps = [step for o in outcomes for step in o['trace']]
+    timings = [s['decision_latency_ms'] for s in steps]
+    packets = [p for o in outcomes for p in o['packets']]
+    strata = {name: [o for o in outcomes if o.get('stratum') == name] for name in sorted({o.get('stratum', 'unspecified') for o in outcomes})}
+    sessions = {name: [o for o in outcomes if o['capture_session'] == name] for name in sorted({o['capture_session'] for o in outcomes})}
+    calibration = []
+    for low in np.arange(0, 1, .1):
+        rows = [o for o in covered if low <= o['decision']['confidence'] < low+.1 or low > .89 and o['decision']['confidence'] == 1]
+        if rows: calibration.append({'lower': float(low), 'count': len(rows), 'mean_confidence': float(np.mean([o['decision']['confidence'] for o in rows])), 'accuracy': float(np.mean([o['correct'] for o in rows]))})
     return {'physical_incidents': len(outcomes), 'accuracy': float(np.mean([o['correct'] for o in outcomes])),
+        'selective_accuracy': float(np.mean([o['correct'] for o in covered])) if covered else None,
         'coverage': len(covered)/len(outcomes), 'defer_rate': 1-len(covered)/len(outcomes),
         'healthy_specificity': float(np.mean(healthy)) if healthy else None,
         'pair_count': len(pairs), 'pair_correct': sum(o['correct'] for o in pairs),
@@ -111,6 +123,21 @@ def summarize_sets(outcomes, classes):
         'mean_credits': float(np.mean([o['credits'] for o in outcomes])),
         'mean_probes': float(np.mean([o['probes'] for o in outcomes])),
         'mean_jaccard': float(np.mean([m['jaccard'] for m in metrics])), 'per_root': per_root,
+        'mean_root_precision': float(np.mean([m['precision'] for m in metrics])),
+        'mean_root_recall': float(np.mean([m['recall'] for m in metrics if m['recall'] is not None])) if any(m['recall'] is not None for m in metrics) else None,
+        'mean_root_f1': float(np.mean([m['f1'] for m in metrics])),
+        'tool_failure_rate': sum(p['availability'] != 'OK' for p in packets)/len(packets) if packets else 0.,
+        'action_use': dict(Counter(s['action'] for s in steps)),
+        'termination_reasons': dict(Counter(o['decision']['stop_reason'] for o in outcomes)),
+        'decision_latency_ms': float(np.mean(timings)) if timings else 0.,
+        'decision_median_ms': float(np.median(timings)) if timings else 0.,
+        'decision_p95_ms': float(np.quantile(timings, .95)) if timings else 0.,
+        'planner_expanded_states': sum(s['stats'].get('expanded_states', 0) for s in steps),
+        'fallback_frequency': sum(s['stats'].get('fallback', False) for s in steps)/len(steps) if steps else 0.,
+        'unseen_state_fraction': sum(s['stats'].get('unseen', False) for s in steps)/len(steps) if steps else 0.,
+        'strata': {name: {'count': len(rows), 'correct': sum(o['correct'] for o in rows), 'accuracy': float(np.mean([o['correct'] for o in rows]))} for name, rows in strata.items()},
+        'sessions': {name: {'count': len(rows), 'mean_return': float(np.mean([o['return_value'] for o in rows])), 'mean_credits': float(np.mean([o['credits'] for o in rows]))} for name, rows in sessions.items()},
+        'calibration_bins': calibration,
         'brier_score': float(np.mean([sum((o['probabilities'][c] - (hypothesis_key(tuple(o['truth'])) == c))**2 for c in classes) for o in outcomes])),
         'confusion': {c: dict(Counter('DEFER' if not o['covered'] else hypothesis_key(tuple(o['decision']['cause_ids']))
             for o in outcomes if hypothesis_key(tuple(o['truth'])) == c)) for c in classes},

@@ -18,7 +18,14 @@ def test_actual_cli_resume_matches_uninterrupted(tmp_path,method):
     checkpoint=json.loads((split/'latest.json').read_text())
     assert checkpoint['episode']==137
     run(split,'--resume')
-    assert json.loads((full/'latest.json').read_text())==json.loads((split/'latest.json').read_text())
+    def algorithm_state(path):
+        state = json.loads(path.read_text())
+        resources = state.pop('resources')
+        assert resources['active_seconds'] > 0 and resources['process_peak_resident_bytes'] > 0
+        for metric in state['metrics']:
+            metric.pop('resources')
+        return state
+    assert algorithm_state(full/'latest.json') == algorithm_state(split/'latest.json')
     assert json.loads((full/'best.json').read_text())==json.loads((split/'best.json').read_text())
     result=subprocess.run([sys.executable,'-c','from rca_investigation.cli import main; raise SystemExit(main())',
         'train-fixture','--name','perfect','--episodes','501','--policy',method,'--run-dir',str(split),

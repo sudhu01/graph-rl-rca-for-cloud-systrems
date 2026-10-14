@@ -57,6 +57,8 @@ runs/
 experiments/local/
 .uv-cache/
 .pytest_cache/
+.pytest-v3*/
+.uv-cache-v3/
 .go-cache/
 lab/adaptive-helper/rca-helper
 lab/adaptive-helper/rca-helper-lease

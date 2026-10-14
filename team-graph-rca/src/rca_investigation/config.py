@@ -28,6 +28,19 @@ def load_config(path, topology):
     value = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     if type(value) is dict and value.get('schema_version') == 3:
         from .config_v3 import load_v3_config
+        load_v3_config(value, topology)
+        if value['encoding_hash'] == '0'*64 and Path(value['paths']['encoder']).is_file():
+            from .encoding_v3 import EncoderV3
+            encoder = EncoderV3.load(value['paths']['encoder'])
+            if encoder.values['task_id'] != value['task_id']:
+                raise ValueError('v3 encoder belongs to another diagnosis scope')
+            value['encoding_hash'] = encoder.hash
+            from .contracts_v2 import VOCABULARIES
+            for action in value['actions']:
+                action['encoding_hash'] = encoder.hash
+                if action['template'] == 'logs':
+                    action['response_vocabulary'] = list(VOCABULARIES['logs']) + ['DEPENDENCY_ERROR/'+p
+                        for p in encoder.values['validated_log_peers'].get(action['resource_id'], [])]
         return load_v3_config(value, topology)
     if type(value) is dict and value.get('schema_version') == 2:
         from .config_v2 import load_v2_config
