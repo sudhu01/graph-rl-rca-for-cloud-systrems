@@ -33,11 +33,11 @@ class StateVectorSchema:
         features += [f'legal:{a}' for a in actions] + [f'price:{s.action_id}' for s in specs]
         features += ['remaining_credits', 'remaining_probes', 'lambda_cost', 'correct', 'incorrect', 'defer']
         features += [f'posterior:{c}' for c in model.classes]
-        return cls(canonical({'schema_version': 3, 'feature_version': 'public_evidence_vector_v1',
+        return cls(canonical({'schema_version': 3, 'feature_version': 'public_evidence_vector_v2',
             'actions': actions, 'vocabularies': vocabularies, 'features': features, 'classes': model.classes,
             'model_hash': model.hash, 'catalogue_hash': catalogue_hash(specs),
             'prices': {s.action_id: s.credits for s in specs},
-            'scales': {'credits': budget, 'probes': probes, 'price': max(s.credits for s in specs)},
+            'scales': {'credits': budget, 'probes': probes, 'price': max(budget, max(s.credits for s in specs))},
             'objective': objective}))
 
     def encode(self, observation):

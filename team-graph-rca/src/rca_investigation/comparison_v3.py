@@ -138,16 +138,19 @@ def compare_validation(dataset, specs, model, config, training_root, destination
         summaries[name], outcomes[name] = evaluate(paths, specs, model, config, definition)
         atomic_json(partial_path, partial)
     baseline_names = ['voi', 'dp', 'expanded-rule', 'frozen-old-rule', 'stop-immediately', 'defer-immediately', selected_fixed]
+    baseline_names += [name for name in defs if name.startswith('random-valid-')]
     strongest = max(baseline_names, key=lambda n: (summaries[n]['mean_return'], -summaries[n]['mean_credits']))
     representatives = {}
-    for method, suffix in [('expected-sarsa', '-tabular'), ('two-step-sarsa', '-tabular'), ('dqn', '')]:
+    for method, suffix in [('expected-sarsa', '-tabular'), ('two-step-sarsa', '-tabular'),
+                           ('expected-sarsa', '-hybrid'), ('two-step-sarsa', '-hybrid'), ('dqn', '')]:
         names = [n for n in defs if n.startswith(method+'-') and (not suffix or n.endswith(suffix))]
-        if names: representatives[method] = max(names, key=lambda n: (summaries[n]['mean_return'], -summaries[n]['mean_credits']))
+        if names: representatives[method + ('-hybrid' if suffix == '-hybrid' else '')] = max(names, key=lambda n: (summaries[n]['mean_return'], -summaries[n]['mean_credits']))
     selected = max(defs, key=lambda n: (summaries[n]['mean_return'], -summaries[n]['mean_credits']))
     report = {'passed': True, 'split': 'validation', 'selected': selected, 'summaries': summaries, 'outcomes': outcomes,
               'fixed_search': candidate_results, 'selected_fixed': selected_fixed, 'strongest_nonlearning': strongest,
               'representatives': representatives, 'environment': environment}
     frozen = {'schema_version': 3, 'task_id': config.values['task_id'], 'dataset': str(Path(dataset).resolve()), 'config_hash': config.hash,
+              'robustness_sha256': file_hash('experiments/v3/robustness-declaration.json'),
               'model_hash': model.hash, 'split_hash': manifest['hash'], 'runtime_hash': runtime_hash(),
               'definitions': defs, 'selected': selected, 'selected_fixed': selected_fixed, 'strongest_nonlearning': strongest,
               'representatives': representatives, 'environment': environment, 'diagnostic_gate_passed': reference['training_promotion_passed'],
@@ -165,6 +168,8 @@ def load_frozen(path, dataset, config, model):
         raise ValueError('v3 sealed method/task checksum mismatch')
     if frozen['runtime_hash'] != runtime_hash() or frozen['dataset'] != str(Path(dataset).resolve()) or frozen['environment'] != environment_identity():
         raise ValueError('v3 source/dataset/CPU environment changed after sealing')
+    if frozen['robustness_sha256'] != file_hash('experiments/v3/robustness-declaration.json'):
+        raise ValueError('v3 robustness declaration changed after method sealing')
     for checkpoint, expected in frozen['checkpoint_hashes'].items():
         if file_hash(checkpoint) != expected: raise ValueError('v3 sealed checkpoint changed')
     frozen['hash'] = claimed
@@ -175,6 +180,8 @@ def seal_both_comparisons(single_path, multi_path, destination):
     manifests = [json.loads(Path(path).read_text()) for path in (single_path, multi_path)]
     if [m.get('task_id') for m in manifests] != ['sockshop_single_v3', 'sockshop_multicause_v3']:
         raise ValueError('seal the distinct single and multi scopes in declared order')
+    if any(m.get('robustness_sha256') != file_hash('experiments/v3/robustness-declaration.json') for m in manifests):
+        raise ValueError('robustness matrix must be frozen before reserved comparisons')
     if any(m['runtime_hash'] != runtime_hash() or m['hash'] != digest({k: v for k, v in m.items() if k != 'hash'}) for m in manifests):
         raise ValueError('both scope manifests must be valid before any reserved comparison')
     value = {'schema_version': 3, 'single': manifests[0]['hash'], 'multi': manifests[1]['hash'],
@@ -207,6 +214,11 @@ def compare_test(dataset, specs, model, config, frozen_path, destination):
     baseline = frozen['strongest_nonlearning']
     report['paired_vs_strongest_nonlearning'] = {name: paired_session_interval(rows, report['outcomes'][baseline], seed=11, samples=10000)
         for name, rows in report['outcomes'].items() if name != baseline}
+    report['paired_vs_fixed_sequence'] = {name: paired_session_interval(rows, report['outcomes'][frozen['selected_fixed']], seed=11, samples=10000)
+        for name, rows in report['outcomes'].items() if name != frozen['selected_fixed']}
+    report['seed_families'] = seed_families(frozen['definitions'], report['summaries'])
+    report['test_capture_sessions'] = len({row['capture_session'] for rows in report['outcomes'].values() for row in rows})
+    report['compute_saving_claim_evaluated'] = False
     report['promotion'] = {}
     for name, pair in report['paired_vs_strongest_nonlearning'].items():
         summary = report['summaries'][name]
@@ -219,3 +231,24 @@ def compare_test(dataset, specs, model, config, frozen_path, destination):
     report['passed'] = True
     atomic_json(destination, report)
     return report
+
+
+def seed_families(definitions, summaries):
+    families = {}
+    for name, definition in definitions.items():
+        if 'method' not in definition: continue
+        family = definition['method'] + '/' + definition['kind']
+        families.setdefault(family, []).append(name)
+    result = {}
+    for family, names in families.items():
+        fields = ('accuracy', 'pair_accuracy', 'healthy_specificity', 'mean_return', 'mean_credits',
+                  'mean_probes', 'decision_latency_ms', 'decision_median_ms', 'decision_p95_ms')
+        metrics = {}
+        for field in fields:
+            values = [summaries[name][field] for name in names if summaries[name].get(field) is not None]
+            if values:
+                metrics[field] = {'mean': float(np.mean(values)), 'sample_std': float(np.std(values, ddof=1)) if len(values)>1 else 0.,
+                    'minimum': float(min(values)), 'maximum': float(max(values))}
+        result[family] = {'seeds': [definitions[name]['seed'] for name in names], 'members': names,
+                          'seed_count': len(names), 'metrics': metrics}
+    return result

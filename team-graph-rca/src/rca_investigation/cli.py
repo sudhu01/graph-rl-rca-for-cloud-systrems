@@ -230,8 +230,6 @@ def main(argv=None):
             config=load_config(args.config,sockshop_topology())
             if config.values['schema_version'] == 3:
                 from .comparison_v3 import compare_validation,compare_test,load_frozen,policy_from_definition,policy_identity
-                if args.command == 'challenge':
-                    raise ValueError('use the separately declared v3 robustness runner')
             specs=build_catalogue(config,sockshop_topology())
             manifest,_=read_split(args.dataset,'train')
             model=load_model(args.model,config,specs,manifest['hash'])
@@ -241,7 +239,11 @@ def main(argv=None):
                 frozen=load_frozen(args.frozen_manifest,args.dataset,config,model)
                 if not completed.get('passed') or completed.get('frozen_hash')!=frozen['hash']:
                     raise ValueError('complete the frozen main test comparison before challenge analysis')
-                report=challenge_report(args.dataset,specs,model,config,args.frozen_manifest)
+                if config.values['schema_version'] == 3:
+                    from .challenges_v3 import challenge_report_v3
+                    report=challenge_report_v3(args.dataset,specs,model,config,args.frozen_manifest,args.output)
+                else:
+                    report=challenge_report(args.dataset,specs,model,config,args.frozen_manifest)
                 write_report(args.output,report)
                 print(json.dumps({'passed':True,'synthetic_perturbations_only':True,'output':str(args.output)}))
                 return 0
@@ -277,7 +279,7 @@ def main(argv=None):
         report = {'passed': False, 'error': str(error), 'error_type': type(error).__name__}
         # The comparison owns its durable partial/completed report. An error
         # must not replace it and discard completed reserved-test decisions.
-        if args.command == 'compare' and args.output.exists():
+        if args.command in ('compare', 'challenge') and args.output.exists():
             args.output = args.output.with_suffix(args.output.suffix + '.failure.json')
     write_report(args.output, report)
     print(json.dumps({k: v for k, v in report.items() if k != 'manifest'}, indent=2))

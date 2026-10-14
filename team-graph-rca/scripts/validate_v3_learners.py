@@ -46,9 +46,11 @@ def main():
             ids = tuple(str(i) for i in range(len(definition['labels'])))
             if method == 'dqn':
                 result = train_neural(factory, ids, validate, schema, {'fixture_hash': digest(definition),
-                    'neural_lock': digest(Path('experiments/v3/neural/uv.lock').read_text())}, settings, destination)
+                    'neural_lock': digest(Path('experiments/v3/neural/uv.lock').read_text())}, settings, destination,
+                    resume=(destination / 'latest.pt').exists())
             else:
-                result = train_tabular(factory, ids, validate, model_hash, digest(definition), settings, destination, method=method)
+                result = train_tabular(factory, ids, validate, model_hash, digest(definition), settings, destination, method=method,
+                    resume=(destination / 'latest.json').exists())
             selected_return = result['selection']['value'][0]
             # Every learner must honor masks/reward; failed optimal acquisition
             # remains a measured fixture result, not a rewritten reference value.

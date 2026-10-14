@@ -37,7 +37,7 @@ preserved. V3 will use a fresh cohort rather than relabeling those captures.
   checks of each operation passed. The v3 capability registry has separate paths.
 - Phase 3 has exact-identity stops, a persisted CPU lease, a composed injection
   journal, independent component verification and cleanup of every component.
-  Twenty-one of thirty mechanics pilots have been accepted separately from
+  Twenty-six of thirty mechanics pilots have been accepted separately from
   evaluation captures. Rejected attempts and confirmed recovery remain recorded.
 - The eight decision fixtures have hand-calculated depth-one and depth-two
   references. All 24 fixture runs, eight each for Expected SARSA, two-step SARSA
@@ -57,9 +57,21 @@ preserved. V3 will use a fresh cohort rather than relabeling those captures.
   inputs, checkpoint bytes and the CPU environment. Both distinct scopes must
   be sealed before either reserved comparison can run. Validation and reserved
   evaluation save resumable partial results.
+- The declared robustness runner evaluates frozen policies under four paid
+  source outages and two public price changes. Operating-mixture estimates
+  reweight completed primary outcomes with fixed priors. Pair analysis uses
+  coherent physical pair windows and distinguishes failing to buy relevant
+  tools from unavailable evidence. Price challenges preserve DQN weights and
+  feature scaling while explicitly updating its public price inputs.
+- `scripts/run_v3_phases.py` serializes phases, records failures and resumes
+  complete checkpoints. It requires a current-source regression/fixture proof
+  before freezing the runtime for collection. Both scopes pass their diagnostic
+  gates before training. The audit checks raw/derived checksums, independent
+  sessions, fitted model recomputation, all seed checkpoints and frozen reports.
+  The benchmark writer reads completed reports without rerunning reserved tests.
 
-The baseline regression passed 197 tests before the v3 changes. The final
-isolated neural regression passed all 226 tests in 201.59 seconds, including
+The baseline regression passed 197 tests before the v3 changes. The latest
+isolated neural regression passed all 232 tests in 178.15 seconds, including
 collector failure handling, checkpoint continuation, encoder fitting, schedule
 integrity and comparison sealing. Primary collection has not started.
 
@@ -94,14 +106,20 @@ samples. This change still needs the remaining mechanics pilots.
 ## Work still required
 
 Five successful mechanics pilots per new scenario and healthy control must
-finish. The lab is currently held by a separate `verify_live_workflow.py`
-process, PID 26764, through the shared lease. This chat has not stopped that
-process or removed its lock. Physical work can resume after its owner releases
-the lab and any recovery block is resolved.
+finish. On resuming October 15, the prior owner had exited. A later live-demo
+recovery marker remained. Its recorded owner was also dead, and the demo's own
+recovery procedure verified identities, restored its transaction and confirmed
+healthy workloads before clearing its gate. This chat then resumed the pilots.
+Twenty-six of thirty have been accepted; the fifth orders-db stop is running.
+
+The checksum audit verified all 64,308 preserved v1/v2 artifact files unchanged.
+The archived v1 and v2 fixture workflows also passed under their preserved
+runtime hash and the unchanged core lock. No old reserved comparison was rerun.
 
 Primary collection, physical model fitting, the diagnostic gate and physical
-training/comparisons remain pending. The robustness matrix is declared, but its
-runner, phase orchestration and completion audit still require implementation.
+training/comparisons remain pending. The robustness runner, phase orchestration,
+completion audit and benchmark report writer are implemented. Their physical
+inputs remain gated by completion of the mechanics pilots and source validation.
 No physical-cohort DQN or v3 SARSA training has started. No v3 accuracy or
 promotion claim has been made. Freeze the final software before evaluation;
 the controller refuses changed source once accepted primary slots exist.
@@ -120,6 +138,10 @@ because their timestamps look old. The phase status is in
 .\experiments\v3\neural\.venv\Scripts\python.exe -m pytest -q tests/test_dqn_v3.py --basetemp .pytest-v3-neural
 .\experiments\v3\neural\.venv\Scripts\python.exe scripts/validate_v3_learners.py
 .\.venv\Scripts\python.exe scripts/run_v3_pilots.py --declare-software-revision
+.\experiments\v3\neural\.venv\Scripts\python.exe scripts/validate_v3_software.py
+.\.venv\Scripts\python.exe scripts/check_v3_legacy_compatibility.py
+.\.venv\Scripts\python.exe scripts/run_v3_phases.py --dry-run
+.\.venv\Scripts\python.exe scripts/run_v3_phases.py
 ```
 
 Run the pilot command only when the shared lab lease is available. Engineering
