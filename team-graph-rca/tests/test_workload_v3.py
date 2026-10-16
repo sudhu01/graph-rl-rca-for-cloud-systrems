@@ -71,3 +71,59 @@ def test_operation_packet_roundtrip_and_denominators():
     assert OperationResultV3.from_json(packet.to_json()) == packet
     for changed in ({'attempts': 21}, {'operation': 'checkout'}, {'private_cause': 'resource/user'}, {'auth_refusals': 30}):
         with pytest.raises(ValueError): OperationResultV3(**{**kwargs, 'evidence_json': canonical({**evidence, **changed})})
+
+
+class PreparationSession(Session):
+    def __init__(self, catalogue, basket=None):
+        super().__init__()
+        self.catalogue = catalogue
+        self.basket = [{'itemId': 'cheap'}] if basket is None else basket
+    def get(self, url, **kwargs):
+        self.calls.append(('GET', url))
+        if url.endswith('/login'):
+            self.cookies['logged_in'] = 'yes'
+            payload = {}
+        else: payload = self.catalogue if url.endswith('/catalogue') else self.basket
+        def decode():
+            if isinstance(payload, Exception): raise payload
+            return payload
+        return SimpleNamespace(status_code=200, json=decode, raise_for_status=lambda: None)
+    def post(self, url, **kwargs):
+        self.calls.append(('POST', url))
+        return SimpleNamespace(status_code=201)
+    def delete(self, url, **kwargs):
+        self.calls.append(('DELETE', url))
+        return SimpleNamespace(status_code=202)
+
+
+@pytest.mark.parametrize('payload', [
+    {'error': 'database recovering'}, 'database recovering', None, [],
+    ['not a product'], [None], [{'id': 'cheap'}], [{'id': 'cheap', 'price': None}],
+    [{'id': 'cheap', 'price': 'unavailable'}], [{'id': 'cheap', 'price': True}],
+    [{'id': 'cheap', 'price': 'NaN'}], [{'id': 'cheap', 'price': float('inf')}],
+    [{'id': None, 'price': 10}], ValueError('invalid JSON')])
+def test_bad_catalogue_is_retryable_preparation_failure_not_type_error(payload):
+    workload = WorkloadV3(session=PreparationSession(payload))
+    workload.basket_prepared = True
+    with pytest.raises(PreparationFailed): workload.prepare()
+    assert not workload.basket_prepared and not workload.authenticated
+    with pytest.raises(PreparationFailed): workload.checkout()
+
+
+def test_catalogue_can_recover_on_the_same_workload_without_stale_basket():
+    session = PreparationSession({'error': 'database recovering'})
+    workload = WorkloadV3(session=session)
+    with pytest.raises(PreparationFailed): workload.prepare()
+    session.catalogue = [{'id': 'expensive', 'price': 90}, {'id': 'cheap', 'price': '10.5'}, {'id': 'other', 'price': 20}]
+    assert workload.prepare()['basket_prepared']
+    assert workload.item_id == 'cheap' and workload.authenticated
+    session.catalogue = {'error': 'recovering again'}
+    with pytest.raises(PreparationFailed): workload.prepare()
+    assert not workload.basket_prepared
+
+
+@pytest.mark.parametrize('basket', [{'error': 'carts recovering'}, ['not a cart item'], [None]])
+def test_malformed_basket_is_a_preparation_failure(basket):
+    workload = WorkloadV3(session=PreparationSession([{'id': 'cheap', 'price': 10}], basket=basket))
+    with pytest.raises(PreparationFailed): workload.prepare()
+    assert not workload.basket_prepared and not workload.authenticated

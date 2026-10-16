@@ -2,8 +2,10 @@
 from datetime import datetime, timezone
 from time import perf_counter
 import json
+from math import isfinite
 import requests
 from .workload_v2 import CheckoutWorkload
+from .workload import SockShopWorkload
 
 
 class PreparationFailed(RuntimeError):
@@ -15,6 +17,28 @@ def operation_succeeded(row):
     return row.get('operation') in expected and row.get('outcome') == 'completed' and row.get('http_status') == expected[row['operation']]
 
 
+def affordable_product(payload):
+    if not isinstance(payload, list) or not payload:
+        raise PreparationFailed('catalogue preparation requires a nonempty product list')
+    affordable = []
+    for product in payload:
+        if not isinstance(product, dict) or not isinstance(product.get('id'), str) or not product['id'].strip():
+            raise PreparationFailed('catalogue product has no valid ID')
+        price = product.get('price')
+        if isinstance(price, bool) or not isinstance(price, (str, int, float)):
+            raise PreparationFailed('catalogue product has no valid price')
+        try:
+            price = float(price)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise PreparationFailed('catalogue product has no valid price') from exc
+        if not isfinite(price):
+            raise PreparationFailed('catalogue product price must be finite')
+        if 0 < price < 80: affordable.append((price, product['id']))
+    if not affordable:
+        raise PreparationFailed('no product below demo payment limit')
+    return min(affordable, key=lambda item: item[0])[1]
+
+
 class WorkloadV3(CheckoutWorkload):
     def __init__(self, *args, auth_session_factory=requests.Session, shipping_probe=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -23,19 +47,32 @@ class WorkloadV3(CheckoutWorkload):
         self.basket_prepared = False
 
     def prepare(self):
+        self.basket_prepared = self.authenticated = False
+        self.item_id = None
         try:
-            result = super().prepare()
+            # Keep v1/v2 preparation unchanged; v3 validates recovery payloads.
+            result = SockShopWorkload.prepare(self)
+            catalogue = self.session.get(self.base_url + '/catalogue', timeout=5)
+            catalogue.raise_for_status()
+            self.item_id = affordable_product(catalogue.json())
             self.reset()
             added = self.session.post(self.base_url + '/cart', json={'id': self.item_id}, timeout=5)
             if added.status_code != 201:
                 raise PreparationFailed('healthy basket creation failed')
             verified = self.session.get(self.base_url + '/cart', timeout=5)
             verified.raise_for_status()
-            if not any(item.get('itemId', item.get('id')) == self.item_id for item in verified.json()):
+            basket = verified.json()
+            if not isinstance(basket, list) or any(not isinstance(item, dict) for item in basket):
+                raise PreparationFailed('healthy basket response must be an item list')
+            if not any(item.get('itemId', item.get('id')) == self.item_id for item in basket):
                 raise PreparationFailed('healthy basket verification failed')
             self.basket_prepared = True
             return {**result, 'basket_prepared': True, 'shipping_scope': 'service_availability_only'}
-        except (RuntimeError, requests.RequestException, ValueError, KeyError) as exc:
+        except PreparationFailed:
+            self.authenticated = False
+            raise
+        except (RuntimeError, requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            self.authenticated = False
             raise PreparationFailed('healthy workload preparation failed') from exc
 
     def checkout(self):
