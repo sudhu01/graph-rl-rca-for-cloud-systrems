@@ -28,3 +28,19 @@ controller history, freeze the new analysis source, and retain only verified
 completed collection and split stages. Physical collection must not restart
 under the changed analysis source. No capture, label, split or acceptance gate is
 changed by this revision.
+
+## Scope correction
+
+The first revision then failed because its projection checked unused shipping
+and user stats streams in the same training capture. Those streams contain
+different values with one repeated timestamp. Neither is a declared CPU or
+memory evidence source. V3 CPU observes payment; v3 memory observes carts.
+
+The separately declared v2 analysis revision scopes projection to the sources
+actually consumed by these tools. It preserves unused rows unchanged and still
+rejects conflicting messages in a selected source. This matches the existing
+fitting and replay action scope. Both training-only encoder preflights pass,
+along with 34 focused tests. Preflight encoders are separate engineering outputs
+and are not promoted to fitted experiment artifacts. Full software validation
+must pass before the corrected analysis source is frozen and the controller
+resumes. The v1 declaration, source and software proof remain preserved.

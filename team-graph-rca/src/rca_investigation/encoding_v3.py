@@ -63,7 +63,7 @@ def fit_encoder(dataset, destination, task_id='sockshop_multicause_v3'):
         if task_id == 'sockshop_single_v3' and len(private.cause_ids) == 2:
             continue
         cause_set(private.cause_ids, task_id)
-        raw, public, receipt = unique_stats(payloads['measurements.json']), payloads['public.json'], payloads['capture_receipt.json']
+        raw, public, receipt = unique_stats(payloads['measurements.json'], ('payment', 'carts')), payloads['public.json'], payloads['capture_receipt.json']
         if receipt['role'] != 'train' or not receipt['effect_confirmed'] or not receipt['recovery_confirmed']:
             raise ValueError('only independently verified training windows may fit evidence')
         session = receipt['capture_session']
@@ -133,7 +133,7 @@ def fit_encoder(dataset, destination, task_id='sockshop_multicause_v3'):
 class RawEvidenceBackendV3:
     def __init__(self, specs, raw, topology, encoder):
         from .backends.evidence_v2 import RawEvidenceBackend
-        raw = unique_stats(raw)
+        raw = unique_stats(raw, {s.resource_id for s in specs if s.template in ('cpu', 'memory')})
         self.specs, self.raw, self.encoder = tuple(specs), raw, encoder
         self.legacy = RawEvidenceBackend(specs, raw, raw['registry'], topology, encoder)
         self.incident = None

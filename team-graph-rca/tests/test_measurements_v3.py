@@ -52,3 +52,16 @@ def test_projection_does_not_hide_out_of_window_samples_or_inflate_coverage():
 def test_legacy_coverage_still_rejects_duplicate_input():
     with pytest.raises(ValueError, match='duplicate'):
         covered([sample(), sample()], '2026-10-16T11:20:00Z', '2026-10-16T11:22:00Z')
+
+
+def test_unused_conflicting_stream_is_preserved_without_gating_other_tools():
+    unused = [sample(resource_id='shipping'), sample(resource_id='shipping', cpu_percent=1.)]
+    raw = {'stats': [sample(), sample(), *unused]}
+    projected = unique_stats(raw, ('payment', 'carts'))
+    assert projected['stats'] == [sample(), *unused]
+    assert raw['stats'] == [sample(), sample(), *unused]
+
+
+def test_selected_stream_conflict_is_still_rejected_with_explicit_scope():
+    with pytest.raises(ValueError, match='conflicting'):
+        unique_stats({'stats': [sample(), sample(cpu_percent=1.)]}, ('payment', 'carts'))
