@@ -1,5 +1,32 @@
 # GCP live demo handoff
 
+## V3 adapter update
+
+The new `scripts/live_v3.py` adapter now provides the learned-policy route.
+Use `docs/live_v3_demo.md` for artifact export, the pinned neural environment,
+deployment inventory, all eleven scenarios and the three terminal commands.
+The legacy commands in section 7 below remain the graph/chat-only fallback.
+Section 9 records the earlier integration gap and is superseded by the new
+adapter instructions and its verification report. GCP itself still requires
+deployment and rehearsal on the team's VM.
+
+Export `runs/live_v3_export/` using the new script. This portable bundle includes
+the validation-selected SARSA and hybrid representatives as well as DQN, so it
+supersedes the earlier DQN-only transfer inventory for the live adapter. Keep
+that inventory as benchmark provenance. The bundle and Docker image archive
+remain ignored files and need a separate transfer from Git.
+
+Local verification completed eleven live DQN cases and 99 all-policy shadow
+investigations. All eleven live diagnoses were correct. Seven fault cases
+received agent-directed repairs; three required injector cleanup, and healthy
+operation needed no repair. Each case passed recovery checks. The command
+path was also rehearsed with VOI, including safe controller shutdown. Read
+`docs/live_v3_verification.md` and `docs/live_v3_handoff_audit.json` before
+choosing presentation cases. The adapter retains a 90% repair-confidence gate
+and purchased mechanism support, so a correct diagnosis does not always permit
+an agent repair. GCP deployment and classifier behaviour on that VM remain
+unverified until a remote rehearsal completes.
+
 Prepared 20 October 2026. Use the parent Project1 branch `dqn`; the application
 directory is `team-graph-rca/`. No VM deployment or remote rehearsal has been
 performed by this chat. Replace the placeholders below with your own values.

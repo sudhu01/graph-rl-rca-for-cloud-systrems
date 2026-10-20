@@ -1,5 +1,29 @@
 # V3 implementation progress
 
+Current status, 20 October 2026: the primary 440-capture cohort, diagnostic
+fitting, training and both reserved comparisons are complete. The historical
+progress entries below retain earlier states and are not the current run status.
+Read `v3_primary_benchmark_2026-10-20.md` for audited results. Multi-cause
+robustness remains incomplete. The separate `rca_live_v3` adapter now connects
+frozen policy inference, fresh coherent measurements, Neo4j evidence and owned
+repairs. Its commands and deployment requirements are in `live_v3_demo.md`.
+Local live verification is recorded separately from benchmark evaluation; GCP
+rehearsal remains the deployment owner's responsibility.
+
+The local adapter rehearsal completed all eleven fresh scenarios with DQN.
+All eleven diagnoses matched the owned scenario causes. Seven fault cases
+passed agent-directed repair; payment CPU, payment stop and orders-db stop
+used injector cleanup because confidence or paid mechanism evidence did not
+meet the repair gate. Healthy operation needed no repair. Every run passed
+five consecutive auth, checkout and shipping-availability operation groups.
+All nine policy options also completed 99 shadow investigations on the same
+fresh public windows after recovery. Those are engineering comparisons, not
+new reserved results or 99 physical repair trials. The actual three-terminal
+CLI was separately checked with VOI and catalogue-db stop; its diagnosis was
+correct but below the repair-confidence threshold, so it reported injector
+cleanup and confirmed recovery. Fifty-eight focused regression tests passed.
+See `live_v3_verification.md`, its JSON companion and `live_v3_handoff_audit.json`.
+
 Work is on the `dqn` branch of the parent `Project1` repository. Commit
 `646a999` contains the initial work from this chat. The nested repository's
 branch has not been changed.
