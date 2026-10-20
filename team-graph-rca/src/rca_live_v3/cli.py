@@ -78,6 +78,9 @@ def chat(output,env_file,local):
                     result=narrator.describe(receipt)
                     print(result['authoritative'],flush=True)
                     if result.get('commentary'): print(result['commentary'],flush=True)
+                elif row['kind']=='latency':
+                    p=row['payload']
+                    print(f"The response has taken {p['elapsed_seconds']:.1f} seconds since the injection request. {p['stage']}.",flush=True)
                 else: print(render(row['kind'],row['payload']),flush=True)
             sleep(.5)
     except KeyboardInterrupt: return
@@ -112,6 +115,8 @@ def main(argv=None):
     parser.add_argument('--policy',choices=POLICIES,default='dqn')
     parser.add_argument('--env-file',type=Path)
     parser.add_argument('--local-narration',action='store_true')
+    parser.add_argument('--collection',choices=('early','windowed'),default='early',
+        help='early: progressive evidence, up to 120 seconds; windowed: original 30+120-second protocol')
     args=parser.parse_args(argv)
     os.chdir(args.root)
     if args.env_file: load_environment(args.env_file)
@@ -127,7 +132,7 @@ def main(argv=None):
     if args.command=='check':
         loaded={name:assets.policy(name)[1] for name in POLICIES}
         print(json.dumps({'passed':True,'policies':loaded,'scenarios':list(SCENARIOS),'bundle_hash':assets.manifest['hash']})); return 0
-    controller=Controller(args.root,args.bundle,args.registry,args.output)
+    controller=Controller(args.root,args.bundle,args.registry,args.output,collection=args.collection)
     if args.command=='recover': print(json.dumps(recover(controller))); return 0
     if args.command=='serve': controller.serve(); return 0
     with server_lock(args.output):

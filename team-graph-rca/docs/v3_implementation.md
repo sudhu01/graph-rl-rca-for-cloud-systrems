@@ -1,5 +1,25 @@
 # V3 implementation progress
 
+Publication handoff, 20 October 2026: the V3 work developed on `dqn` is being
+published to the parent repository's `main`. The GCP guide now uses the current
+adapter, pinned neural environment, separately transferred inference/image
+exports and explicit early/windowed commands. The older branch descriptions
+below are historical. GCP deployment remains unverified.
+The pre-publication application regression suite passed all 307 tests. The
+unchanged inference bundle passed checks for all nine policy options, and the
+unpublished V3 history plus staged files passed a credential-pattern scan.
+
+20 October live update: the CLI now defaults to `live_v3_rolling_early_r2`,
+porting V2's rolling collection, one paid ledger, charged freshness refreshes
+and public graph confirmation to V3. The existing full-window protocol remains
+available with `--collection windowed`. Both terminals show elapsed response
+time, and receipts record diagnosis, repair-command and overall recovery times
+from the injection request. This changes the live adapter only. Frozen encoder,
+model, policies, source package and benchmark results remain unchanged. See
+`live_v3_demo.md` and `live_v3_early_verification.md` for the separate engineering
+checks and their limits. The earlier fixed-window results below remain valid
+for their original protocol.
+
 Current status, 20 October 2026: the primary 440-capture cohort, diagnostic
 fitting, training and both reserved comparisons are complete. The historical
 progress entries below retain earlier states and are not the current run status.

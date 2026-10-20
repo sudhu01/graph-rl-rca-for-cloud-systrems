@@ -3,25 +3,69 @@
 This adapter runs fresh Docker incidents through the frozen v3 cause-set model
 and a selected evidence policy. It supports all eleven declared scenarios.
 It does not train, refit the encoder, open reserved incident responses or alter
-benchmark reports. Run it from `team-graph-rca` on branch `dqn`.
+benchmark reports. Run it from `team-graph-rca` on the published `main` branch.
 
 ## What this mode measures
 
-The protocol is `live_v3_window120_r1`. Prepare healthy operations, apply one
-owned scenario, settle for 30 seconds, collect a coherent 120-second window and
-allow ten seconds for logs. The chosen policy then buys incident-scoped packets
-from Neo4j. This is windowed live investigation, not v2's early-decision mode.
-Do not promise sub-120-second v3 diagnosis from its fast DQN compute time.
-Receipt diagnosis and recovery times start after the injection command returns.
-They include settling, observation, log ingestion and policy inference; initial
-healthy preparation is separate.
+The default CLI collection mode is now `early`, protocol
+`live_v3_rolling_early_r2`. It ports V2's progressive investigation to V3's
+cause-set model and operation probes. A rolling stream starts before injection.
+Only post-injection measurements and requests that started after the evidence
+boundary enter the investigation. Collection continues while the policy buys
+ready evidence from Neo4j. There is no fixed 30-second settling delay.
+
+Early decisions require at least 15 seconds of observation, 90% confidence,
+fresh purchased evidence and direct support for every predicted cause. A
+single-cause verdict cannot ignore another direct fault alert in the current
+graph. CPU evidence needs at least ten seconds, memory pressure fifteen, and
+normal memory a measured span of ninety seconds. Request tools still need
+twenty actual operation samples, independently for auth, checkout and shipping.
+Healthy classification waits at least ninety seconds. Missing evidence is not
+normal evidence. Logs remain unavailable in this first early protocol because
+their ingestion delay is not certified for short windows.
+
+One ledger spans all updates, with ten credits and five total acquisitions.
+Refreshing stale evidence costs another probe and its original price. The
+model sees the latest purchased symbol for each tool. Evidence readiness masks
+which actions the unchanged policy can choose. V2's graph guidance also requires
+purchasing confirmation of visible anomalies before accepting a terminal choice.
+Stopped resources take priority, followed by CPU or memory alerts. The policy
+ranks these candidates. If DP proposes a terminal action internally, the wrapper
+selects its highest-valued required confirmation probe. This declared wrapper is
+part of the live mode, not part of the frozen benchmark policy.
+The live controller permits a supported confident diagnosis or waits;
+unsupported terminal proposals cannot
+trigger repairs. At the 120-second observation deadline it defers if support
+is insufficient. Inference, collector shutdown and recovery can add time beyond
+that observation limit. The injector always cleans up its own remaining faults.
+
+Use `--collection windowed` on `serve` or `run` to retain the original protocol
+`live_v3_window120_r1`: thirty seconds settling, 120 seconds observation and ten
+seconds log ingestion. The original eleven-case verification script explicitly
+uses this mode, and its reports remain historical windowed results.
+
+Both modes now record `diagnosis_seconds`, `repair_command_completed_seconds`
+when applicable, and `overall_latency_seconds`. Their clock starts immediately
+before requesting injection and ends after recovery verification and graph
+cleanup. `controller_total_seconds` also includes initial healthy preparation.
+Terminal 1 prints an overall latency marker during investigation and at each
+milestone. Terminal 2 states elapsed time in plain language, including the
+final overall duration. External narration also receives these numeric timings.
+Historical receipts retain their original after-injection timing convention.
+
+The early protocol reuses frozen weights and encoder boundaries without
+retraining. Short-window inputs and readiness masks differ from the training
+distribution. Its diagnostic gate is a safety condition, not proof of calibrated
+90% correctness on short windows. Treat these runs as engineering checks,
+not a new accuracy benchmark or a guarantee of fifteen-second diagnosis.
 
 The shared lab lease and graph-writer lease prevent overlap with benchmark
 collection or the legacy monitor. The adapter keeps its own `LiveV3Resource`
 and `LiveV3Evidence` graph namespace and reuses the existing GraphRAG anomaly
 retrieval and dependency traversal. It reads the topology back from Neo4j and
 checks it against the frozen topology. The policy receives the original public
-observation and paid evidence. Graph candidates do not override learned choices.
+observation and paid evidence. The windowed mode retains its original action
+mask. Early mode uses the declared readiness and graph-confirmation constraints.
 
 ## Export the trained artifacts on the owner laptop
 
@@ -113,7 +157,7 @@ Run exactly one controller and no legacy `monitor.py` or `collect.py` writer.
 
 ```bash
 # Terminal 1: collection, policy decisions, owned repair and recovery checks
-"$PY" scripts/live_v3.py serve
+"$PY" scripts/live_v3.py serve --collection early
 
 # Terminal 2: readable events and optional narration
 "$PY" scripts/live_v3.py chat --env-file pipeline/.env
@@ -125,7 +169,8 @@ Run exactly one controller and no legacy `monitor.py` or `collect.py` writer.
 The same commands work with `$py` on Windows. Use `--local-narration` in
 Terminal 2 to avoid external calls. Groq narration uses the existing local
 `.env` settings and receives only diagnosis, confidence and controller outcome
-fields. It receives no raw logs, private scenario labels or executable tools.
+fields and numeric timings. It receives no raw logs, private scenario labels
+or executable tools.
 Configure Neo4j with `NEO4J_URI`, `NEO4J_USER` and `NEO4J_PASSWORD` in the shell.
 The original local defaults are retained for the isolated lab.
 

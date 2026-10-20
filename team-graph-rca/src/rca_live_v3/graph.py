@@ -79,7 +79,20 @@ class PaidGraphBackend(ReplayBackend):
             records=list(session.run('MATCH (e:LiveV3Evidence {incident:$id}) RETURN e.payload AS payload,e.hash AS hash',id=incident.incident_id))
         packets=[]
         for row in records:
-            packet=decode_record(json.loads(row['payload']),'packet')
+            payload=json.loads(row['payload'])
+            if payload.get('source')=='live_v3_prefix_r1' and payload.get('schema_version')==2:
+                from .short_packets import ShortPacket
+                packet=ShortPacket.from_dict(payload)
+            else:
+                packet=decode_record(payload,'packet')
             if digest(packet.to_dict())!=row['hash']: raise ValueError('graph packet checksum changed')
             packets.append(packet)
         super().__init__(packets,specs)
+
+    def execute(self,spec):
+        if self._incident is None or self._specs.get(spec.action_id)!=spec:
+            raise ValueError('unapproved or inactive graph probe')
+        packet=self._packets[spec.action_id]
+        # Short live packets retain their separate duration-aware validator.
+        packet.validate_context(spec,self._incident)
+        return packet

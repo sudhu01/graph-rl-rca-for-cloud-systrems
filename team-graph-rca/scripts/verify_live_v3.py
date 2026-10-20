@@ -26,7 +26,7 @@ def main():
     output=Path(args.output)
     output.mkdir(parents=True,exist_ok=True)
     target=output/'verification.json'
-    c=Controller(Path.cwd(),args.bundle,args.registry,output)
+    c=Controller(Path.cwd(),args.bundle,args.registry,output,collection='windowed')
     report=json.loads(target.read_text()) if target.exists() else {'checks':{},'complete':False,'training':False,'reserved_reads':False,'benchmark_equivalent':False,'bundle_hash':c.assets.manifest['hash']}
     if report['bundle_hash']!=c.assets.manifest['hash']: raise ValueError('verification bundle changed')
     with server_lock(output):

@@ -1,2 +1,5 @@
 # Preserve byte identities of the primary benchmark audit evidence.
 primary-benchmark-*-2026-10-20.json -text whitespace=cr-at-eol
+comparisons-sealed.json -text whitespace=cr-at-eol
+multi/encoder.json -text whitespace=cr-at-eol
+single/encoder.json -text whitespace=cr-at-eol

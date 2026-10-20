@@ -45,8 +45,12 @@ def post_json(url, headers, payload):
 
 def summary(receipt):
     decision = receipt.get('diagnosis')
+    overall=''
+    if 'overall_latency_seconds' in receipt:
+        outcome='verified recovery' if receipt.get('health',{}).get('confirmed') else 'the final recorded outcome'
+        overall=f" The overall response took {receipt['overall_latency_seconds']:.1f} seconds from the injection request to {outcome}."
     if not decision:
-        return f"Investigation {receipt.get('id','unknown')}: {receipt['status']}. No diagnosis was completed."
+        return f"Investigation {receipt.get('id','unknown')}: {receipt['status']}. No diagnosis was completed.{overall}"
     recovery = 'Agent repair and health checks passed.' if receipt.get('resolved') else 'No agent repair was confirmed.'
     if receipt.get('healthy_control_confirmed'):
         recovery = 'Healthy control confirmed by checkout and resource checks.'
@@ -56,10 +60,11 @@ def summary(receipt):
         recovery += ' The injector cleaned up its own fault, and the lab passed health checks.'
     timing = ''
     if 'diagnosis_seconds' in receipt:
-        timing = f" Diagnosis took {receipt['diagnosis_seconds']:.1f} seconds after injection completed."
+        origin='after the injection request' if receipt.get('latency_origin')=='injection_requested' else 'after injection completed'
+        timing = f" Diagnosis took {receipt['diagnosis_seconds']:.1f} seconds {origin}."
         if 'verified_recovery_seconds' in receipt:
             timing += f" Recovery checks finished at {receipt['verified_recovery_seconds']:.1f} seconds."
-    return f"Status {receipt['status']}. Agent diagnosis: {decision['prediction']}, confidence {decision['confidence']:.1%}. {recovery}{timing}"
+    return f"Status {receipt['status']}. Agent diagnosis: {decision['prediction']}, confidence {decision['confidence']:.1%}. {recovery}{timing}{overall}"
 
 
 class Narrator:
@@ -81,7 +86,15 @@ class Narrator:
                  'agent_repair': receipt.get('agent_repair', False), 'resolved': receipt.get('resolved', False),
                  'cleanup_confirmed': receipt.get('cleanup_confirmed', False),
                  'health_confirmed': receipt.get('health', {}).get('confirmed', False)}
-        prompt = 'Explain these controller facts in at most three simple sentences. Do not diagnose again, recommend commands, or claim a repair passed unless resolved is true.\n' + json.dumps(facts)
+        facts['lab_restored']=bool(facts['cleanup_confirmed'] and facts['health_confirmed'])
+        facts['timing_seconds']={key:receipt[key] for key in ('diagnosis_seconds','repair_command_completed_seconds',
+            'overall_latency_seconds') if key in receipt}
+        facts['timing_origin']=receipt.get('latency_origin','injection_completed')
+        prompt = ('Explain these controller facts in at most four simple sentences. Include the overall response time when provided, rounded to one decimal place. '
+            'Do not diagnose again or recommend commands. resolved means AGENT repair only. '
+            'When lab_restored is true, the lab is healthy, including when injector cleanup restored it. '
+            'Do not call the fault unresolved just because resolved is false. '
+            'Claim an agent repair only when resolved is true.\n') + json.dumps(facts)
         try:
             if self.provider == 'gemini':
                 model = os.getenv('GEMINI_MODEL', 'gemini-2.0-flash')
