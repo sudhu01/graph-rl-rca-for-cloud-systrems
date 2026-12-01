@@ -2,83 +2,72 @@
 
 A research simulator for studying how a reinforcement learning agent can investigate a cloud service incident by gathering evidence, updating a diagnosis, and deciding when to stop.
 
-The project models incidents in a small service dependency graph. An agent selects metric or log probes under a synthetic credit budget. An exact belief estimator updates the candidate root-cause probabilities from acquired evidence. A PPO policy is being developed to choose probes and determine when to stop.
+The project models incidents in a small service dependency graph. It combines a training fitted diagnostic model with an evidence acquisition policy. The policy chooses whether to purchase an available evidence probe, stop and diagnose, or defer. On a stop decision, the diagnostic model predicts the supported root cause set.
 
-> This is a synthetic research environment. Probe credits are experimental units, not dollars or measured cloud costs. Results from this simulator do not establish real-world AWS diagnosis accuracy or cost savings.
+The latest V3 implementation lives in `team-graph-rca`. Its controlled investigation package is separate from the repository’s other RCA components.
+
 
 ## What’s included
 
-- A generated directed acyclic service dependency graph.
-- Synthetic incidents with one root-cause service, one fault type, and a background workload.
-- Metric and log probes at different scopes, with fixed synthetic costs.
-- An immutable evidence ledger and an exact Bayesian belief estimator.
-- A Gymnasium investigation environment with masked actions, budget limits, and a STOP action.
-- Baseline investigators, including immediate STOP, random probe selection, scripted investigation, and one-step value of information.
-- A small shared policy network and PPO training components.
-- Finite decision fixtures, validation checks, and evaluation utilities.
+- A fixed Sock Shop service topology with physical incident captures.
+- Immutable observation windows, privately stored incident labels, and an encoder fitted on training data.
+- Single cause diagnosis, healthy incident handling, and a limited multi cause scope.
+- Evidence acquisition policies: DQN, Expected SARSA, two step SARSA, and hybrid variants.
+- Baseline investigators, including dynamic programming (DP), value of information (VOI), random valid actions, and an expanded rule.
+- A live Docker adapter that runs fresh incidents through a selected frozen policy and can perform supported repairs.
+- Receipts and checksums for capture, training, comparison, and recovery artifacts.
 
-The current policy network uses shared service scoring and pooled context. Although the observation includes graph adjacency, the network does not perform graph message passing and should not be described as a GNN.
 
-## Environment
+## Supported live scenarios
 
-- Python 3.12
-- `uv` for dependency and environment management
-- PyTorch CPU, Gymnasium, NumPy, PyYAML, pandas, and matplotlib
+The live adapter supports eleven declared scenarios:
 
-## Setup
+| Scenario | Condition |
+| --- | --- |
+| `healthy` | No injected fault |
+| `catalogue_db_stop` | Catalogue database stopped |
+| `orders_stop` | Orders service stopped |
+| `payment_cpu` | Bounded payment CPU contention |
+| `orders_payment_delay` | 800 ms delay on the orders-to-payment path |
+| `carts_memory` | Bounded retained memory pressure |
+| `payment_stop` | Payment service stopped |
+| `orders_db_stop` | Orders database stopped |
+| `user_stop` | User/authentication service stopped |
+| `shipping_stop` | Shipping service stopped |
+| `catalogue_db_payment_cpu` | Catalogue database stopped with payment CPU contention |
 
-From the repository root:
 
-uv sync --locked
+## Benchmark
 
-Run the test suite:
+The primary benchmark uses 440 physical incidents across 40 independent capture sessions. The single cause scope excludes 40 declared pair incidents. The scopes share physical captures.
 
-uv run --locked pytest -q
+| Reserved test comparison | Captures | Exact set accuracy | Mean return | Mean credits | Median decision time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Single cause DP | 100 | 100.0% | 0.7455 | 5.090 | 4,784.342 ms |
+| Multi cause DP | 110 | 100.0% | 0.7327 | 5.345 | 5,821.737 ms |
+| Multi cause DQN, seed 11 | 110 | 100.0% | 0.6532 | 6.936 | 0.813 ms |
 
-## Validate the simulator
+DP achieved the best cost adjusted score. The selected DQN matched DP’s exact set accuracy in the multi cause test and had lower decision compute time, while spending more evidence credits. Decision time excludes the observation window, telemetry collection, network time, and LLM narration.
 
-Run the simulator validation checks:
+## Setup and validation
 
-uv run --locked python -m rca_sim.validate
+Use Python 3.12 and the locked project environments from the `team-graph-rca` directory. The default V3 investigation install does not require Torch, a GPU, a provider key, or a running lab. The neural training environment is separate.
 
-To save a JSON validation report:
+Run the V3 profile and fixture checks in PowerShell:
 
-uv run --locked python -m rca_sim.validate --output runs/validation.json
+.\.venv\Scripts\python.exe -m rca_investigation.cli validate-profile --config configs/investigation_v3_multi.yaml
+.\.venv\Scripts\python.exe -m rca_investigation.cli validate-multicause-fixtures
 
-## Train a PPO policy
+Run the isolated neural checks:
 
-Training requires simulator and PPO configuration files. For example:
+.\experiments\v3\neural\.venv\Scripts\python.exe -m pytest -q tests/test_dqn_v3.py --basetemp .pytest-v3-neural
+.\experiments\v3\neural\.venv\Scripts\python.exe scripts/validate_v3_learners.py
+.\experiments\v3\neural\.venv\Scripts\python.exe scripts/validate_v3_software.py
 
-uv run --locked python -m rca_sim.train \
-  --sim-config configs/sim_v0.yaml \
-  --ppo-config configs/ppo_v0.yaml \
-  --seed 101 \
-  --total-transitions 102400 \
-  --run-id ppo-pilot
-
-Optional arguments let you select a fixture, training and validation case directories, a credit budget, or a cost penalty. Run the module with `--help` for the available options.
-
-## Evaluate investigators
-
-The evaluation module compares baseline methods on a directory of cases:
-
-uv run --locked python -m rca_sim.evaluate \
-  --cases cases \
-  --output runs/evaluation
-
-Use `--help` to select methods, probe budgets, action seeds, and scripted confidence thresholds. Evaluation writes per-episode results and method-level summaries to the output directory.
-
-## Repository layout
-
-configs/       Simulator and PPO configuration
-cases/         Incident case data
-runs/          Validation, training, and evaluation artifacts
-src/rca_sim/   Simulator, belief estimator, policies, training, and evaluation
-tests/         Automated tests
-DEVELOPMENT.md Development notes and implementation details
+For the V3 live adapter, see [`docs/live_v3_demo.md`](team-graph-rca/docs/live_v3_demo.md). It covers exporting and checking the frozen artifacts, preparing the Docker lab, and running the controller, narration viewer, and scenario selector.
 
 ## Scope and limitations
 
-This project focuses on a small, closed-set simulator. It does not currently connect to AWS or use production telemetry. The incident cause is selected from the simulator’s supported services and fault types. Synthetic costs and evidence likelihoods are model assumptions, not measurements of cloud operations.
+The benchmark evaluates a fixed task and a restricted set of supported incidents. It does not establish performance on unseen fault combinations or a continuously running live agent. Multi cause robustness is incomplete. The live adapter’s confidence threshold is a safety gate, not proof that confidence is calibrated accuracy. The GCP deployment guide is not evidence that deployment has been verified.
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for implementation details and [Small_Simulator_RL_Execution_Plan.md](Small_Simulator_RL_Execution_Plan.md) for the simulator’s design and research scope.
+For implementation status, commands, and experiment details, see [`docs/v3_implementation.md`](team-graph-rca/docs/v3_implementation.md), [`docs/v3_primary_benchmark_2026-10-20.md`](team-graph-rca/docs/v3_primary_benchmark_2026-10-20.md), and [`docs/live_v3_verification.md`](team-graph-rca/docs/live_v3_verification.md).
